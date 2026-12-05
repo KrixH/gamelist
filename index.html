@@ -2,89 +2,269 @@
 <html lang="hu">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5, user-scalable=yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>gameHUB | @krixh99</title>
-    <link rel="icon" type="image/x-icon" href="https://www.freeiconspng.com/thumbs/minecraft-server-icon/minecraft-server-icon-4.png"/>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <meta name="description" content="Fedezd fel a legújabb végigjátszási listát és frissítéseket. Nézd meg, mely játékokat játszom most PC-n és mobilon, és melyeket tervezek a jövőben!">
+    <meta name="author" content="KrixH99">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <link rel="canonical" href="https://krixh.github.io/gamelist/">
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        "name": "gameHUB | @krixh99",
+        "url": "https://krixh.github.io/gamelist/",
+        "description": "KrixH99 interaktív PC és mobil végigjátszási listája, folyamatban lévő és tervezett játékai.",
+        "inLanguage": "hu-HU",
+        "isPartOf": {
+            "@type": "WebSite",
+            "name": "theHUB",
+            "url": "https://krixh.github.io/"
+        },
+        "author": {
+            "@type": "Person",
+            "name": "KrixH99",
+            "url": "https://krixh.github.io/"
+        }
+    }
+    </script>
+
+    <!-- Open Graph / Discord / Messenger -->
+    <meta property="og:title" content="gameHUB | @krixh99">
+    <meta property="og:description" content="Fedezd fel a legújabb végigjátszási listát és frissítéseket. Nézd meg, mely játékokat játszom most, és melyeket tervezek a jövőben!">
+    <meta property="og:image" content="https://i.imgur.com/jhOhOF6.png">
+    <meta property="og:url" content="https://krixh.github.io/gamelist/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="gameHUB">
+    <meta property="og:locale" content="hu_HU">
+
+    <!-- X (Twitter) Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="gameHUB | @krixh99">
+    <meta name="twitter:description" content="Fedezd fel a legújabb végigjátszási listát és frissítéseket.">
+    <meta name="twitter:image" content="https://i.imgur.com/jhOhOF6.png">
+
+    <!-- Mobile Theme & Favicon -->
+    <meta name="theme-color" content="#06080a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2306080a'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='32' fill='%2300e5ff'%3EG%3C/text%3E%3C/svg%3E">
+
+    <!-- Typography & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
     <link rel="stylesheet" href="styles.css">
-    <meta property="og:title" content="gameHUB | @krixh99" />
-    <meta property="og:description" content="Fedezd fel a legújabb végigjátszási listát és frissítéseket. Nézd meg, mely játékokat játszom most, és melyeket tervezek a jövőben!"/>
-    <meta property="og:image" content="https://i.imgur.com/jhOhOF6.png" />
-    <meta property="og:url" content="https://krixh.github.io/gamelist/" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="gameHUB" />
-    <meta property="og:locale" content="hu_HU" />
 </head>
 <body>
+    <a href="#gamesContainer" class="skip-link">Ugrás a játéklistához</a>
+    <div class="bg-glow" aria-hidden="true"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
 
     <header class="header">
-        <h1 class="title">gameHUB</h1>
-        
-        <div class="search-container">
-            <input type="text" id="searchInput" class="search-input" placeholder="Játék keresése..." aria-label="Játék keresése">
-            
-            <select id="categorySelect" class="category-select" aria-label="Szűrés kategória szerint">
-                <option value="all">Összes kategória</option>
-            </select>
-            
-            <select id="developerSelect" class="developer-select" aria-label="Szűrés fejlesztő szerint">
-                <option value="all">Összes fejlesztő</option>
-            </select>
-            
-            <select id="statusSelect" class="status-select" aria-label="Szűrés állapot szerint">
-                <option value="all">Összes állapot</option>
-            </select>
+        <!-- Kompakt Horizontális Hero Sáv -->
+        <div class="header-hero">
+            <div class="hero-brand">
+                <div class="header-top-bar">
+                    <a href="https://krixh.github.io/" class="hub-back-link" aria-label="Vissza a theHUB főoldalra">
+                        <i class="fas fa-arrow-left" aria-hidden="true"></i>
+                        <span>theHUB</span>
+                    </a>
+                    <span class="badge-greeting">✦ Végigjátszási Napló ✦</span>
+                </div>
+                <div class="hero-title-group">
+                    <h1 class="title">game<span class="accent">HUB</span></h1>
+                    <p class="subtitle">PC-s és mobilos végigjátszások, folyamatban lévő kalandok és jövőbeli tervek egy helyen</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kereső és Egyedi Üveg Szűrők -->
+        <div class="filters-panel">
+            <div class="search-container">
+                <div class="search-row-primary">
+                    <div class="search-input-wrapper">
+                        <i class="fas fa-search search-icon" aria-hidden="true"></i>
+                        <input type="text" id="searchInput" class="search-input" placeholder="Játék, fejlesztő vagy műfaj keresése..." aria-label="Játék keresése">
+                        <kbd class="search-shortcut" aria-hidden="true">/</kbd>
+                        <button type="button" id="clearSearch" class="clear-search-btn" aria-label="Keresés törlése" hidden>
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                    <button type="button" id="mobileFiltersToggle" class="mobile-filters-toggle" aria-expanded="false" aria-controls="secondaryFiltersGroup">
+                        <i class="fas fa-sliders" aria-hidden="true"></i>
+                        <span>Szűrők</span>
+                        <span id="mobileFilterBadge" class="mobile-filter-badge" hidden>0</span>
+                    </button>
+                </div>
+
+                <!-- Másodlagos Szűrők (Mobilon összecsukható) -->
+                <div class="secondary-filters-group" id="secondaryFiltersGroup">
+                    <div class="custom-select" data-target="categorySelect" data-icon="fa-tags" data-searchable="true">
+                        <select id="categorySelect" class="native-select-hidden" aria-hidden="true" tabindex="-1">
+                            <option value="all">Összes kategória</option>
+                        </select>
+                    </div>
+
+                    <div class="custom-select" data-target="developerSelect" data-icon="fa-code" data-searchable="true">
+                        <select id="developerSelect" class="native-select-hidden" aria-hidden="true" tabindex="-1">
+                            <option value="all">Összes fejlesztő</option>
+                        </select>
+                    </div>
+
+                    <div class="custom-select" data-target="sortSelect" data-icon="fa-arrow-down-wide-short" data-searchable="false">
+                        <select id="sortSelect" class="native-select-hidden" aria-hidden="true" tabindex="-1">
+                            <option value="title-asc">Név (A–Z)</option>
+                            <option value="title-desc">Név (Z–A)</option>
+                            <option value="progress-desc">Haladás (%)</option>
+                            <option value="release-desc">Megjelenés (Újabb elöl)</option>
+                            <option value="added-desc">Legutóbb hozzáadva</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="button" id="resetFilters" class="reset-filters-btn" title="Szűrők alaphelyzetbe állítása" aria-label="Szűrők törlése" hidden>
+                    <i class="fas fa-rotate-left" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <!-- Gyors Platform, Steam 100% és Nézet Sáv -->
+            <div class="quick-toolbar">
+                <div class="platform-filter-group">
+                    <span class="toolbar-label"><i class="fas fa-gamepad" aria-hidden="true"></i> Platform:</span>
+                    <div class="platform-pills" id="platformPills" role="group" aria-label="Játékplatform szűrő">
+                        <button type="button" class="chip-pill active" data-platform="all">Mindkettő</button>
+                        <button type="button" class="chip-pill" data-platform="pc"><i class="fas fa-desktop" aria-hidden="true"></i> PC</button>
+                        <button type="button" class="chip-pill" data-platform="mobile"><i class="fas fa-mobile-screen" aria-hidden="true"></i> Mobil</button>
+                    </div>
+
+                    <span class="toolbar-divider" aria-hidden="true"></span>
+
+                    <button type="button" id="steam100Toggle" class="chip-pill chip-steam100" aria-pressed="false" title="Csak a 100%-os Steam teljesítményű játékok">
+                        <i class="fas fa-trophy" aria-hidden="true"></i>
+                        <span>Steam 100%</span>
+                    </button>
+                </div>
+
+                <div class="toolbar-right">
+                    <div class="view-toggle-group" id="viewModeToggle" role="group" aria-label="Megjelenítési nézet">
+                        <button type="button" class="view-toggle-btn active" data-view="grid" title="Kártya nézet" aria-label="Kártya nézet" aria-pressed="true">
+                            <i class="fas fa-grip" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="view-toggle-btn" data-view="list" title="Kompakt lista nézet" aria-label="Kompakt lista nézet" aria-pressed="false">
+                            <i class="fas fa-list" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <span class="results-badge" id="resultsCount">0 találat</span>
+                </div>
+            </div>
         </div>
     </header>
 
-    <main class="main-content" id="gamesContainer">
-    </main>
+    <!-- Egységesített Ragadós Állapot & Statisztika Tab Sáv -->
+    <nav class="unified-status-bar" id="statsBar" aria-label="Játék állapot szűrő és statisztikák">
+        <button type="button" class="stat-pill active" data-filter-status="all">
+            <span class="stat-dot dot-all"></span>
+            <span class="stat-label">Összes</span>
+            <span class="stat-value" id="statTotal">0</span>
+        </button>
+        <button type="button" class="stat-pill stat-inprogress" data-filter-status="inprogress">
+            <span class="stat-dot dot-inprogress"></span>
+            <span class="stat-label">Folyamatban</span>
+            <span class="stat-value" id="statInProgress">0</span>
+        </button>
+        <button type="button" class="stat-pill stat-completed" data-filter-status="completed">
+            <span class="stat-dot dot-completed"></span>
+            <span class="stat-label">Befejezett</span>
+            <span class="stat-value" id="statCompleted">0</span>
+        </button>
+        <button type="button" class="stat-pill stat-planned" data-filter-status="planned">
+            <span class="stat-dot dot-planned"></span>
+            <span class="stat-label">Tervezett</span>
+            <span class="stat-value" id="statPlanned">0</span>
+        </button>
+        <button type="button" class="stat-pill stat-noncompletable" data-filter-status="noncompletable">
+            <span class="stat-dot dot-noncompletable"></span>
+            <span class="stat-label">Végtelen</span>
+            <span class="stat-value" id="statEndless">0</span>
+        </button>
+    </nav>
 
-    <button id="backToTop" class="back-to-top" aria-label="Vissza a tetejére" title="Vissza a tetejére">
+    <main class="main-content" id="gamesContainer"></main>
+
+    <button type="button" id="backToTop" class="back-to-top" aria-label="Vissza a tetejére" title="Vissza a tetejére">
         <i class="fas fa-chevron-up" aria-hidden="true"></i>
     </button>
 
-    <div id="trailerModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div id="trailerModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true">
         <div class="modal-content">
-            <button class="close" aria-label="Bezárás" title="Bezárás">&times;</button>
-            <h2 id="modalTitle" class="visually-hidden">Előzetes</h2>
-            <h2></h2>
-            <iframe id="trailerFrame" src="" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+            <div class="modal-header">
+                <h2 id="modalTitle" class="modal-title">Előzetes</h2>
+                <div class="modal-header-actions">
+                    <a id="youtubeExternalLink" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="modal-yt-link" title="Megnyitás YouTube-on">
+                        <i class="fab fa-youtube" aria-hidden="true"></i>
+                        <span>YouTube</span>
+                    </a>
+                    <button type="button" class="close" aria-label="Bezárás" title="Bezárás">
+                        <i class="fas fa-times" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-video-wrapper">
+                <iframe
+                    id="trailerFrame"
+                    src=""
+                    title="Játék előzetes videó"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                    allowfullscreen>
+                </iframe>
+            </div>
         </div>
     </div>
 
     <footer class="footer">
         <div class="footer-content">
-        <div class="footer-section">
-            <p>&copy; <span id="currentYear"></span> <strong>gameHUB</strong> &bull; Minden jog fenntartva.</p>
-            <p>
-                <span><i class="fas fa-code-branch"></i> v2.1.1</span> &bull; 
-                <span><i class="fas fa-clock"></i> Frissítve: 2026.06.24. 23:00</span> &bull; 
-                <span><i class="fab fa-github"></i> <a href="https://github.com/KrixH" target="_blank" rel="noopener">@krixh99</a></span>
-            </p>
-        </div>
-            <div class="footer-section">
-                <div class="social-icons">
-                    <a href="https://github.com/KrixH" target="_blank" class="social-icon" aria-label="GitHub" rel="noopener">
-                        <i class="fab fa-github"></i>
-                    </a>
-                    <a href="https://steamcommunity.com/id/KrixH99/" target="_blank" class="social-icon" aria-label="Steam" rel="noopener">
-                        <i class="fab fa-steam"></i>
-                    </a>
-                    <a href="https://www.youtube.com/@KrixH99" target="_blank" class="social-icon" aria-label="YouTube" rel="noopener">
-                        <i class="fab fa-youtube"></i>
-                    </a>
-                    <a href="https://x.com/_KrixH_" target="_blank" class="social-icon" aria-label="X" rel="noopener">
-                        <i class="fab fa-x-twitter"></i>
-                    </a>
-                    <a class="ko-fi-widget dark" href="https://ko-fi.com/U7U61EGAW4" target="_blank" aria-label="Ko-fi" rel="noopener">
-                        <img class="kofi" src="https://storage.ko-fi.com/cdn/brandasset/v2/kofi_symbol.png" alt="Ko-fi"> Buy me a Ko-fi
-                    </a>
+            <div class="footer-brand">
+                <span class="footer-logo" aria-hidden="true">✦</span>
+                <div>
+                    <p class="footer-title">&copy; <span id="currentYear"></span> <strong>gameHUB</strong> &bull; KrixH99</p>
+                    <p class="footer-meta">
+                        <span class="version-badge">v2.1.2</span>
+                        <span>&bull;</span>
+                        <span><i class="fas fa-clock" aria-hidden="true"></i> Frissítve: 2026.12.05.</span>
+                    </p>
                 </div>
+            </div>
+
+            <div class="social-icons">
+                <a href="https://krixh.github.io/" class="social-icon" aria-label="theHUB főoldal" title="theHUB">
+                    <i class="fas fa-house"></i>
+                </a>
+                <a href="https://github.com/KrixH" target="_blank" class="social-icon" aria-label="GitHub" rel="noopener noreferrer">
+                    <i class="fab fa-github"></i>
+                </a>
+                <a href="https://steamcommunity.com/id/KrixH99/" target="_blank" class="social-icon" aria-label="Steam" rel="noopener noreferrer">
+                    <i class="fab fa-steam"></i>
+                </a>
+                <a href="https://www.youtube.com/@KrixH99" target="_blank" class="social-icon" aria-label="YouTube" rel="noopener noreferrer">
+                    <i class="fab fa-youtube"></i>
+                </a>
+                <a href="https://x.com/_KrixH_" target="_blank" class="social-icon" aria-label="X" rel="noopener noreferrer">
+                    <i class="fab fa-x-twitter"></i>
+                </a>
+                <a class="ko-fi-widget" href="https://ko-fi.com/U7U61EGAW4" target="_blank" aria-label="Ko-fi" rel="noopener noreferrer">
+                    <img class="kofi" src="https://storage.ko-fi.com/cdn/brandasset/v2/kofi_symbol.png" alt="" aria-hidden="true">
+                    <span>Buy me a Ko-fi</span>
+                </a>
             </div>
         </div>
     </footer>
 
-    <script src="script.js"></script>
+    <script src="script.js" defer></script>
 </body>
 </html>

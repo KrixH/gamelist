@@ -1,28 +1,517 @@
 document.addEventListener("DOMContentLoaded", init);
 
 const CONFIG = {
-  fallbackImage: "https://i.imgur.com/RH2EguE.png",
   youtubeEmbedUrl: "https://www.youtube.com/embed/",
+  maxVisibleGenres: 3,
+  viewStorageKey: "gamehub_view_mode",
+};
+
+const EPIC_SVG = `<svg width="14" height="14" viewBox="-2 0 28 32" fill="currentColor" aria-hidden="true"><path d="M4.719 0c-1.833 0-2.505 0.677-2.505 2.505v22.083c0 0.209 0.011 0.401 0.027 0.579 0.047 0.401 0.047 0.792 0.421 1.229 0.036 0.052 0.412 0.328 0.412 0.328 0.203 0.099 0.343 0.172 0.572 0.265l11.115 4.656c0.573 0.261 0.819 0.371 1.235 0.355h0.005c0.421 0.016 0.667-0.093 1.24-0.355l11.109-4.656c0.235-0.093 0.369-0.167 0.577-0.265 0 0 0.376-0.287 0.412-0.328 0.375-0.437 0.375-0.828 0.421-1.229 0.016-0.177 0.027-0.369 0.027-0.573v-22.088c0-1.828-0.677-2.505-2.505-2.505zM22.527 4.145h0.905c1.511 0 2.251 0.735 2.251 2.267v2.505h-1.833v-2.407c0-0.489-0.224-0.713-0.699-0.713h-0.312c-0.489 0-0.713 0.224-0.713 0.713v7.749c0 0.489 0.224 0.713 0.713 0.713h0.349c0.468 0 0.692-0.224 0.692-0.713v-2.771h1.833v2.86c0 1.525-0.749 2.276-2.265 2.276h-0.921c-1.521 0-2.267-0.756-2.267-2.276v-7.923c0-1.525 0.745-2.281 2.267-2.281zM6.276 4.251h4.151v1.703h-2.287v3.468h2.204v1.699h-2.204v3.697h2.319v1.704h-4.183zM11.364 4.251h2.928c1.515 0 2.265 0.755 2.265 2.28v3.261c0 1.525-0.751 2.276-2.265 2.276h-1.057v4.453h-1.871zM17.401 4.251h1.864v12.271h-1.864zM13.229 5.901v4.52h0.771c0.469 0 0.693-0.228 0.693-0.719v-3.083c0-0.489-0.224-0.719-0.693-0.719z"/></svg>`;
+
+const MONTH_MAP = {
+  jan: 0, january: 0, "január": 0,
+  feb: 1, february: 1, "február": 1,
+  mar: 2, march: 2, "már": 2, "március": 2,
+  apr: 3, april: 3, "ápr": 3, "április": 3,
+  may: 4, "máj": 4, "május": 4,
+  jun: 5, june: 5, "jún": 5, "június": 5,
+  jul: 6, july: 6, "júl": 6, "július": 6,
+  aug: 7, august: 7, "augusztus": 7,
+  sep: 8, sept: 8, september: 8, "szept": 8, "szeptember": 8,
+  oct: 9, october: 9, "okt": 9, "október": 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
 };
 
 function init() {
   const gamesContainer = document.getElementById("gamesContainer");
   const searchInput = document.getElementById("searchInput");
+  const clearSearchBtn = document.getElementById("clearSearch");
+  const mobileFiltersToggle = document.getElementById("mobileFiltersToggle");
+  const mobileFilterBadge = document.getElementById("mobileFilterBadge");
+  const secondaryFiltersGroup = document.getElementById("secondaryFiltersGroup");
   const categorySelect = document.getElementById("categorySelect");
   const developerSelect = document.getElementById("developerSelect");
-  const statusSelect = document.getElementById("statusSelect");
+  const sortSelect = document.getElementById("sortSelect");
+  const resetFiltersBtn = document.getElementById("resetFilters");
+  const resultsCount = document.getElementById("resultsCount");
+  const statPills = Array.from(document.querySelectorAll(".stat-pill"));
+  const platformPillsContainer = document.getElementById("platformPills");
+  const steam100Toggle = document.getElementById("steam100Toggle");
+  const viewModeToggle = document.getElementById("viewModeToggle");
+
   const trailerModal = document.getElementById("trailerModal");
   const trailerFrame = document.getElementById("trailerFrame");
+  const modalTitle = document.getElementById("modalTitle");
+  const youtubeExternalLink = document.getElementById("youtubeExternalLink");
   const modalClose = document.querySelector(".close");
-  let gamesData = [];
-  let preprocessedData = {};
-  let countdownIntervals = []; 
 
-  // ───────────────────────── SKELETON LOADING ──────────────────────────────
+  let gamesData = [];
+  let cardElements = new Map();
+  let countdownIntervalId = null;
+  let searchTimeout = null;
+  let renderScheduled = false;
+  let selectedPlatform = "all";
+  let selectedStatus = "all";
+  let onlySteam100 = false;
+  let viewMode = getSavedViewMode();
+  let sectionObserver = null;
+
+  applyViewMode(viewMode, false);
+
+  // ───────────────────────── NÉZET VÁLTÓ (KÁRTYA / LISTA) ─────────────────
+  function getSavedViewMode() {
+    try {
+      const saved = localStorage.getItem(CONFIG.viewStorageKey);
+      return saved === "list" ? "list" : "grid";
+    } catch {
+      return "grid";
+    }
+  }
+
+  function applyViewMode(mode, persist = true) {
+    viewMode = mode === "list" ? "list" : "grid";
+    gamesContainer.classList.toggle("is-list-view", viewMode === "list");
+
+    if (viewModeToggle) {
+      viewModeToggle.querySelectorAll(".view-toggle-btn").forEach((btn) => {
+        const isActive = btn.dataset.view === viewMode;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
+      });
+    }
+
+    if (persist) {
+      try {
+        localStorage.setItem(CONFIG.viewStorageKey, viewMode);
+      } catch {
+        // Privát böngészés esetén figyelmen kívül hagyjuk
+      }
+    }
+  }
+
+  if (viewModeToggle) {
+    viewModeToggle.addEventListener("click", (e) => {
+      const btn = e.target.closest(".view-toggle-btn");
+      if (!btn) return;
+      applyViewMode(btn.dataset.view);
+    });
+  }
+
+  // ───────────────────────── MOBIL SZŰRŐK LENYITÓ ──────────────────────────
+  if (mobileFiltersToggle && secondaryFiltersGroup) {
+    mobileFiltersToggle.addEventListener("click", () => {
+      const isExpanded = secondaryFiltersGroup.classList.toggle("is-expanded");
+      mobileFiltersToggle.setAttribute("aria-expanded", String(isExpanded));
+    });
+  }
+
+  // ───────────────────────── EGYEDI ÜVEG DROPDOWN VEZÉRLŐ ──────────────────
+  const customSelectInstances = new Map();
+
+  function closeAllCustomSelects(exceptInstance = null) {
+    customSelectInstances.forEach((inst) => {
+      if (inst !== exceptInstance) inst.close();
+    });
+  }
+
+  class CustomSelectController {
+    constructor(wrapper) {
+      this.wrapper = wrapper;
+      this.selectEl = wrapper.querySelector("select");
+      this.iconClass = wrapper.dataset.icon || "fa-filter";
+      this.searchable = wrapper.dataset.searchable === "true";
+      this.defaultValue = this.selectEl.options[0]?.value || "all";
+      this.optionCounts = new Map();
+      this.highlightedIndex = -1;
+
+      this.buildDOM();
+      this.bindEvents();
+      this.refresh();
+    }
+
+    buildDOM() {
+      this.trigger = document.createElement("button");
+      this.trigger.type = "button";
+      this.trigger.className = "custom-select-trigger";
+      this.trigger.setAttribute("aria-haspopup", "listbox");
+      this.trigger.setAttribute("aria-expanded", "false");
+
+      this.trigger.innerHTML = `
+        <span class="custom-select-trigger-left">
+          <i class="fas ${this.iconClass} custom-select-icon" aria-hidden="true"></i>
+          <span class="custom-select-value"></span>
+        </span>
+        <i class="fas fa-chevron-down custom-select-arrow" aria-hidden="true"></i>
+      `;
+
+      this.valueSpan = this.trigger.querySelector(".custom-select-value");
+
+      this.menu = document.createElement("div");
+      this.menu.className = "custom-select-menu";
+
+      if (this.searchable) {
+        const searchBox = document.createElement("div");
+        searchBox.className = "custom-select-search-box";
+        searchBox.innerHTML = `
+          <i class="fas fa-search" aria-hidden="true"></i>
+          <input type="text" class="custom-select-search-input" placeholder="Szűrés a listában..." aria-label="Opciók keresése">
+        `;
+        this.searchInput = searchBox.querySelector("input");
+        this.menu.appendChild(searchBox);
+      }
+
+      this.optionsList = document.createElement("div");
+      this.optionsList.className = "custom-select-options";
+      this.optionsList.setAttribute("role", "listbox");
+      this.menu.appendChild(this.optionsList);
+
+      this.wrapper.appendChild(this.trigger);
+      this.wrapper.appendChild(this.menu);
+    }
+
+    bindEvents() {
+      this.trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (this.wrapper.classList.contains("is-open")) {
+          this.close();
+        } else {
+          this.open();
+        }
+      });
+
+      this.trigger.addEventListener("keydown", (e) => {
+        if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+          e.preventDefault();
+          this.open();
+        }
+      });
+
+      if (this.searchInput) {
+        this.searchInput.addEventListener("click", (e) => e.stopPropagation());
+        this.searchInput.addEventListener("input", () => {
+          this.renderOptions(this.searchInput.value.toLowerCase().trim());
+        });
+        this.searchInput.addEventListener("keydown", (e) => this.handleMenuKeydown(e));
+      }
+
+      this.optionsList.addEventListener("keydown", (e) => this.handleMenuKeydown(e));
+    }
+
+    handleMenuKeydown(e) {
+      const visibleOptions = Array.from(this.optionsList.querySelectorAll(".custom-select-option"));
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.close();
+        this.trigger.focus();
+        return;
+      }
+      if (visibleOptions.length === 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        this.highlightedIndex = (this.highlightedIndex + 1) % visibleOptions.length;
+        this.updateHighlight(visibleOptions);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        this.highlightedIndex = (this.highlightedIndex - 1 + visibleOptions.length) % visibleOptions.length;
+        this.updateHighlight(visibleOptions);
+      } else if (e.key === "Enter" && this.highlightedIndex >= 0) {
+        e.preventDefault();
+        visibleOptions[this.highlightedIndex].click();
+      }
+    }
+
+    updateHighlight(visibleOptions) {
+      visibleOptions.forEach((opt, idx) => {
+        opt.classList.toggle("is-highlighted", idx === this.highlightedIndex);
+      });
+      if (this.highlightedIndex >= 0 && visibleOptions[this.highlightedIndex]) {
+        visibleOptions[this.highlightedIndex].scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    open() {
+      closeAllCustomSelects(this);
+      this.wrapper.classList.remove("align-right");
+      this.wrapper.classList.add("is-open");
+      this.trigger.setAttribute("aria-expanded", "true");
+
+      if (this.searchInput) {
+        this.searchInput.value = "";
+        this.renderOptions("");
+      }
+
+      requestAnimationFrame(() => {
+        const rect = this.menu.getBoundingClientRect();
+        if (rect.right > window.innerWidth - 12) {
+          this.wrapper.classList.add("align-right");
+        }
+        if (this.searchInput) {
+          this.searchInput.focus();
+        }
+      });
+    }
+
+    close() {
+      this.wrapper.classList.remove("is-open");
+      this.trigger.setAttribute("aria-expanded", "false");
+      this.highlightedIndex = -1;
+    }
+
+    setCounts(countsMap) {
+      this.optionCounts = countsMap || new Map();
+      this.refresh();
+    }
+
+    refresh() {
+      const selectedOpt = this.selectEl.options[this.selectEl.selectedIndex] || this.selectEl.options[0];
+      const currentVal = selectedOpt ? selectedOpt.value : this.defaultValue;
+      this.valueSpan.textContent = selectedOpt ? selectedOpt.textContent : "";
+
+      const isNonDefault = currentVal !== this.defaultValue && currentVal !== "title-asc";
+      this.wrapper.classList.toggle("has-value", isNonDefault);
+
+      this.renderOptions(this.searchInput ? this.searchInput.value.toLowerCase().trim() : "");
+    }
+
+    renderOptions(filterText = "") {
+      const currentVal = this.selectEl.value;
+      const options = Array.from(this.selectEl.options);
+      const filtered = filterText
+        ? options.filter((o) => o.textContent.toLowerCase().includes(filterText))
+        : options;
+
+      this.highlightedIndex = -1;
+
+      if (filtered.length === 0) {
+        this.optionsList.innerHTML = `<div class="custom-select-empty">Nincs egyező opció</div>`;
+        return;
+      }
+
+      this.optionsList.innerHTML = "";
+      filtered.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "custom-select-option";
+        btn.setAttribute("role", "option");
+        const isSelected = opt.value === currentVal;
+        btn.setAttribute("aria-selected", String(isSelected));
+        if (isSelected) btn.classList.add("is-selected");
+
+        const count = this.optionCounts.get(opt.value);
+        const countBadge =
+          typeof count === "number" ? `<span class="custom-select-option-count">${count}</span>` : "";
+
+        btn.innerHTML = `
+          <span class="custom-select-option-label">${escapeHtml(opt.textContent)}</span>
+          <span class="custom-select-option-meta">
+            ${countBadge}
+            <i class="fas fa-check custom-select-check" aria-hidden="true"></i>
+          </span>
+        `;
+
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.selectEl.value = opt.value;
+          this.refresh();
+          this.close();
+          this.trigger.focus();
+          updateFilters();
+        });
+
+        this.optionsList.appendChild(btn);
+      });
+    }
+  }
+
+  document.querySelectorAll(".custom-select").forEach((el) => {
+    const targetId = el.dataset.target;
+    const instance = new CustomSelectController(el);
+    if (targetId) customSelectInstances.set(targetId, instance);
+  });
+
+  function syncAllCustomSelects() {
+    customSelectInstances.forEach((inst) => inst.refresh());
+  }
+
+  document.addEventListener("click", () => closeAllCustomSelects());
+
+  // ───────────────────────── SEGÉDFÜGGVÉNYEK ──────────────────────────────
+  function normalizeDate(input) {
+    if (!input) return null;
+    const s = String(input).trim();
+    if (!s) return null;
+    const cleaned = s.replace(/\./g, "-").replace(/-+$/, "");
+    const parsed = new Date(cleaned);
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toISOString().split("T")[0];
+    }
+    return s;
+  }
+
+  function getSteamAchievementPercent(game) {
+    if (!game) return null;
+    const val = game.steam100;
+
+    if (val === true) return 100;
+
+    if (typeof val === "number" && !Number.isNaN(val)) {
+      return Math.min(100, Math.max(0, val));
+    }
+
+    if (typeof val === "string") {
+      const trimmed = val.trim().replace(/%$/, "").trim();
+      if (trimmed !== "" && !Number.isNaN(Number(trimmed))) {
+        return Math.min(100, Math.max(0, Number(trimmed)));
+      }
+    }
+
+    if (typeof game.steam100Date === "string" && game.steam100Date.trim() !== "") {
+      return 100;
+    }
+
+    return null;
+  }
+
+  function hasSteam100(game) {
+    return getSteamAchievementPercent(game) === 100;
+  }
+
+  function parseTimeString(rawTime) {
+    if (!rawTime) return "";
+    const t = rawTime.trim();
+    const m = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
+    if (!m) return t;
+    let hours = Number(m[1]);
+    const minutes = m[2];
+    const seconds = m[3] ? `:${m[3]}` : "";
+    const meridiem = m[4] ? m[4].toLowerCase() : null;
+
+    if (meridiem === "pm" && hours < 12) hours += 12;
+    if (meridiem === "am" && hours === 12) hours = 0;
+
+    return `${String(hours).padStart(2, "0")}:${minutes}${seconds}`;
+  }
+
+  function formatHungarianDateParts(year, monthIndex, day, rawTime) {
+    const d = new Date(year, monthIndex, day);
+    if (isNaN(d.getTime())) return null;
+    const formattedDate = d.toLocaleDateString("hu-HU", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+    const formattedTime = parseTimeString(rawTime);
+    return formattedTime ? `${formattedDate} ${formattedTime}` : formattedDate;
+  }
+
+  function formatAchievementDate(input) {
+    if (!input) return "";
+    const s = String(input).trim();
+    if (!s) return "";
+
+    const dmyMatch = s.match(
+      /^(\d{1,2})\.?\s+([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]+)\.?,?\s+(\d{4})(?:[\s,@]+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?))?$/i
+    );
+    if (dmyMatch) {
+      const day = Number(dmyMatch[1]);
+      const monthIndex = MONTH_MAP[dmyMatch[2].toLowerCase()];
+      const year = Number(dmyMatch[3]);
+      if (monthIndex !== undefined) {
+        const res = formatHungarianDateParts(year, monthIndex, day, dmyMatch[4]);
+        if (res) return res;
+      }
+    }
+
+    const mdyMatch = s.match(
+      /^([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]+)\.?\s+(\d{1,2}),?\s+(\d{4})(?:[\s,@]+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?))?$/i
+    );
+    if (mdyMatch) {
+      const monthIndex = MONTH_MAP[mdyMatch[1].toLowerCase()];
+      const day = Number(mdyMatch[2]);
+      const year = Number(mdyMatch[3]);
+      if (monthIndex !== undefined) {
+        const res = formatHungarianDateParts(year, monthIndex, day, mdyMatch[4]);
+        if (res) return res;
+      }
+    }
+
+    const ymdNamedMatch = s.match(
+      /^(\d{4})\.?\s+([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]+)\.?\s+(\d{1,2})\.?(?:[\s,@]+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?))?$/i
+    );
+    if (ymdNamedMatch) {
+      const year = Number(ymdNamedMatch[1]);
+      const monthIndex = MONTH_MAP[ymdNamedMatch[2].toLowerCase()];
+      const day = Number(ymdNamedMatch[3]);
+      if (monthIndex !== undefined) {
+        const res = formatHungarianDateParts(year, monthIndex, day, ymdNamedMatch[4]);
+        if (res) return res;
+      }
+    }
+
+    const isoMatch = s.match(
+      /^(\d{4})[-./]\s*(\d{1,2})[-./]\s*(\d{1,2})\.?(?:[T\s,@]+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?))?$/i
+    );
+    if (isoMatch) {
+      const year = Number(isoMatch[1]);
+      const month = Number(isoMatch[2]);
+      const day = Number(isoMatch[3]);
+      const res = formatHungarianDateParts(year, month - 1, day, isoMatch[4]);
+      if (res) return res;
+    }
+
+    const dmNoYearMatch = s.match(
+      /^(\d{1,2})\.?\s+([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]+)\.?(?:[\s,@]+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?))$/i
+    );
+    if (dmNoYearMatch) {
+      const day = Number(dmNoYearMatch[1]);
+      const monthIndex = MONTH_MAP[dmNoYearMatch[2].toLowerCase()];
+      if (monthIndex !== undefined) {
+        const d = new Date(new Date().getFullYear(), monthIndex, day);
+        if (!isNaN(d.getTime())) {
+          const monthDay = d.toLocaleDateString("hu-HU", { month: "long", day: "numeric" });
+          const formattedTime = parseTimeString(dmNoYearMatch[3]);
+          return `${monthDay} ${formattedTime}`;
+        }
+      }
+    }
+
+    return s;
+  }
+
+  /**
+   * Determinisztikus gradient fallback borító generálása a játék címe alapján
+   */
+  function createFallbackArtHTML(title) {
+    const clean = String(title || "GAME").trim();
+    let hash = 0;
+    for (let i = 0; i < clean.length; i++) {
+      hash = (hash * 31 + clean.charCodeAt(i)) | 0;
+    }
+    const hue1 = Math.abs(hash) % 360;
+    const hue2 = (hue1 + 68) % 360;
+
+    const words = clean.split(/[\s:\-–]+/).filter(Boolean);
+    const monogram =
+      words.length >= 2
+        ? (words[0][0] + words[1][0]).toUpperCase()
+        : clean.slice(0, 2).toUpperCase();
+
+    return `
+      <div class="cover-fallback-art" style="--fb-hue-1: ${hue1}; --fb-hue-2: ${hue2};" aria-hidden="true">
+        <span class="fallback-monogram">${escapeHtml(monogram)}</span>
+        <i class="fas fa-gamepad fallback-subicon"></i>
+      </div>
+    `;
+  }
+
   function showSkeletonLoading() {
-    const skeletonHTML = `
+    gamesContainer.innerHTML = `
       <div class="games-section">
-        <h2 class="section-title" style="color: var(--color-text-medium);">Betöltés...</h2>
+        <div class="section-header">
+          <h2 class="section-title" style="color: var(--text-secondary);">Játékok betöltése...</h2>
+        </div>
         <div class="skeleton-grid">
           ${Array(6).fill(`
             <div class="skeleton-card">
@@ -31,47 +520,188 @@ function init() {
               <div class="skeleton-text"></div>
               <div class="skeleton-text short"></div>
             </div>
-          `).join('')}
+          `).join("")}
         </div>
       </div>
     `;
-    gamesContainer.innerHTML = skeletonHTML;
+  }
+
+  function getMyPlayablePlatforms(game) {
+    const set = new Set();
+
+    if (Array.isArray(game.platforms)) {
+      game.platforms.forEach((p) => {
+        if (!p) return;
+        const low = String(p).toLowerCase();
+        if (low.includes("pc") || low.includes("windows")) set.add("pc");
+        if (low.includes("android") || low.includes("ios") || low.includes("mobile")) set.add("mobile");
+      });
+    }
+
+    if (Array.isArray(game.releaseDates)) {
+      game.releaseDates.forEach((rd) => {
+        if (!rd || !rd.platform) return;
+        const low = String(rd.platform).toLowerCase();
+        if (low === "pc" || low === "windows") set.add("pc");
+        if (low === "mobile" || low === "android" || low === "ios") set.add("mobile");
+      });
+    }
+
+    if (game.steamId || game.epicGamesId || game.gogId) set.add("pc");
+    if (game.googlePlayStoreId) set.add("mobile");
+
+    const ordered = [];
+    if (set.has("pc")) ordered.push("pc");
+    if (set.has("mobile")) ordered.push("mobile");
+    return ordered;
+  }
+
+  function getStoreLinks(game) {
+    const links = [];
+    const playstationUrl = game.playstationStoreId
+      ? game.playstationStoreType === "product"
+        ? `https://store.playstation.com/en-us/product/${game.playstationStoreId}`
+        : `https://store.playstation.com/en-us/concept/${game.playstationStoreId}`
+      : null;
+
+    if (game.steamId) {
+      links.push({
+        cls: "store-steam",
+        label: "Steam",
+        icon: '<i class="fab fa-steam" aria-hidden="true"></i>',
+        url: `https://store.steampowered.com/app/${game.steamId}`,
+      });
+    }
+    if (game.epicGamesId) {
+      links.push({
+        cls: "store-epic",
+        label: "Epic",
+        icon: EPIC_SVG,
+        url: `https://store.epicgames.com/en-US/p/${game.epicGamesId}`,
+      });
+    }
+    if (game.gogId) {
+      links.push({
+        cls: "store-gog",
+        label: "GOG",
+        icon: '<i class="fas fa-shopping-basket" aria-hidden="true"></i>',
+        url: `https://www.gog.com/game/${game.gogId}`,
+      });
+    }
+    if (game.googlePlayStoreId) {
+      links.push({
+        cls: "store-google",
+        label: "Google Play",
+        icon: '<i class="fab fa-google-play" aria-hidden="true"></i>',
+        url: `https://play.google.com/store/apps/details?id=${game.googlePlayStoreId}`,
+      });
+    }
+    if (playstationUrl) {
+      links.push({
+        cls: "store-ps",
+        label: "PS Store",
+        icon: '<i class="fab fa-playstation" aria-hidden="true"></i>',
+        url: playstationUrl,
+      });
+    }
+    if (game.xboxStoreId) {
+      links.push({
+        cls: "store-xbox",
+        label: "Xbox",
+        icon: '<i class="fab fa-xbox" aria-hidden="true"></i>',
+        url: `https://www.xbox.com/en-us/games/store/${game.xboxStoreId.replace(/^\//, "")}`,
+      });
+    }
+    if (game.nintendoStoreId) {
+      links.push({
+        cls: "store-nintendo",
+        label: "Nintendo",
+        icon: '<i class="fas fa-gamepad" aria-hidden="true"></i>',
+        url: `https://www.nintendo.com/games/detail/${game.nintendoStoreId}`,
+      });
+    }
+    if (game.humbleId) {
+      links.push({
+        cls: "store-humble",
+        label: "Humble",
+        icon: '<i class="fas fa-store" aria-hidden="true"></i>',
+        url: `https://www.humblebundle.com/store/${game.humbleId}`,
+      });
+    }
+    if (game.itchId) {
+      links.push({
+        cls: "store-itch",
+        label: "itch.io",
+        icon: '<i class="fab fa-itch-io" aria-hidden="true"></i>',
+        url: `https://itch.io/${game.itchId}`,
+      });
+    }
+
+    return links;
   }
 
   // ───────────────────────── ADATBETÖLTÉS ──────────────────────────────────
   async function loadGames() {
-    showSkeletonLoading(); 
+    showSkeletonLoading();
+    cardElements.clear();
 
     try {
       const response = await fetch("games.json");
       if (!response.ok) throw new Error(`Szerver hiba: ${response.status}`);
-      
+
       const text = await response.text();
       const fixedText = text.replace(/,\s*([\]}])/g, "$1");
       const data = JSON.parse(fixedText);
-      
+
       gamesData = data.games.map((game) => {
-        const stores = game.stores || {};
-        let upToDateGame = {
+        const upToDateGame = {
           nonCompletable: false,
           progress: null,
+          steam100: null,
+          steam100Date: "",
           category: Array.isArray(game.category) ? game.category : game.category ? [game.category] : ["Egyéb"],
           platforms: Array.isArray(game.platforms) ? game.platforms : game.platforms ? [game.platforms] : [],
           developer: Array.isArray(game.developer) ? game.developer : game.developer ? [game.developer] : [],
           releaseDates: Array.isArray(game.releaseDates) ? game.releaseDates.filter((r) => r !== null && r !== undefined) : [],
-          steamId: game.steamId || stores.steam || "",
-          playstationStoreId: game.playstationStoreId || stores.playstation?.id || "",
-          playstationStoreType: game.playstationStoreType || stores.playstation?.type || "",
-          xboxStoreId: game.xboxStoreId || stores.xbox || "",
-          nintendoStoreId: game.nintendoStoreId || stores.nintendo || "",
-          googlePlayStoreId: game.googlePlayStoreId || stores.googlePlay || "",
-          epicGamesId: game.epicGamesId || stores.epicGames || "",
-          humbleId: game.humbleId || stores.humble || "",
-          itchId: game.itchId || stores.itch || "",
-          gogId: game.gogId || stores.gog || "",
           comment: game.comment || "",
           ...game,
         };
+
+        if (Array.isArray(upToDateGame.category)) {
+          upToDateGame.category = upToDateGame.category.flatMap((c) =>
+            String(c).split(",").map((s) => s.trim()).filter(Boolean)
+          );
+        }
+
+        upToDateGame.dateAdded = normalizeDate(upToDateGame.dateAdded);
+        if (upToDateGame.finishDate) {
+          const normFinish = normalizeDate(upToDateGame.finishDate);
+          if (normFinish && /^\d{4}-\d{2}-\d{2}$/.test(normFinish)) {
+            upToDateGame.finishDate = normFinish;
+          } else {
+            if (!upToDateGame.comment) {
+              upToDateGame.comment = String(upToDateGame.finishDate);
+            }
+            upToDateGame.finishDate = "";
+          }
+        }
+
+        upToDateGame.releaseDates = upToDateGame.releaseDates.map((rd) =>
+          rd ? { ...rd, date: normalizeDate(rd.date) || rd.date } : rd
+        );
+
+        if (upToDateGame.forcePlanned === true) {
+          upToDateGame.planned = true;
+          delete upToDateGame.forcePlanned;
+        }
+
+        if (upToDateGame.nonCompletable === true || upToDateGame.forceCompleted === true) {
+          upToDateGame.progress = null;
+        }
+
+        if (upToDateGame.progress === 100 && upToDateGame.forceCompleted) {
+          delete upToDateGame.forceCompleted;
+        }
 
         if (Array.isArray(upToDateGame.developmentStatus)) {
           upToDateGame.developmentStatus = upToDateGame.developmentStatus.join(", ");
@@ -81,93 +711,108 @@ function init() {
           upToDateGame.multiplayer = [upToDateGame.multiplayer];
         }
 
-        if (upToDateGame.releaseDate && (!upToDateGame.releaseDates || upToDateGame.releaseDates.length === 0)) {
-          const currentPlatforms = upToDateGame.platforms.length > 0 ? upToDateGame.platforms : ["pc"];
-          upToDateGame.releaseDates = currentPlatforms.map((plat) => {
-            let platStr = (plat || "").toString().toLowerCase();
-            let platClass = "pc";
-            if (platStr.includes("playstation") || platStr.includes("ps")) platClass = "ps";
-            else if (platStr.includes("xbox")) platClass = "xbox";
-            else if (platStr.includes("switch") || platStr.includes("nintendo")) platClass = "switch";
-            else if (platStr.includes("linux")) platClass = "linux";
-            else if (platStr.includes("mac") || platStr.includes("apple")) platClass = "mac";
-            else if (platStr.includes("mobile") || platStr.includes("android") || platStr.includes("ios")) platClass = "mobile";
-            return {
-              type: upToDateGame.developmentStatus || "full-release",
-              platform: platClass,
-              date: upToDateGame.releaseDate,
-            };
-          });
-        }
-
-        if (!upToDateGame.releaseDates) {
-          upToDateGame.releaseDates = [];
-        }
+        upToDateGame._coverUrl = getCoverUrl(upToDateGame);
+        upToDateGame._hasCoverImage = Boolean(upToDateGame._coverUrl);
+        upToDateGame._primaryReleaseTime = getPrimaryReleaseTimestamp(upToDateGame);
+        upToDateGame._addedTime = getAddedTimestamp(upToDateGame);
+        upToDateGame._myPlatforms = getMyPlayablePlatforms(upToDateGame);
+        upToDateGame._storeLinks = getStoreLinks(upToDateGame);
 
         return upToDateGame;
       });
 
-      gamesData.sort((a, b) => {
-        return (a.title || "").localeCompare(b.title || "", "hu", { 
-          numeric: true, 
-          sensitivity: "base" 
-        });
-      });
+      gamesData.sort((a, b) =>
+        (a.title || "").localeCompare(b.title || "", "hu", { numeric: true, sensitivity: "base" })
+      );
 
-      preprocessedData = preprocessData(gamesData);
+      updateStats(gamesData);
+      generateFilters(preprocessData(gamesData));
       preloadImages();
-      generateFilters(preprocessedData);
-      displayGames(gamesData);
-      
+      applyFiltersNow();
     } catch (error) {
       console.error("Betöltési hiba:", error);
       gamesContainer.innerHTML = `
-        <div class="load-error" style="text-align:center; padding: 3rem 1rem; color: #ff6b6b;">
-            <h2><i class="fas fa-exclamation-triangle"></i> Rendszerhiba</h2>
-            <p>Nem sikerült betölteni a játékokat.</p>
-            <p style="font-family: monospace; background: rgba(0,0,0,0.5); padding: 10px; border-radius: 5px; margin-top: 10px; color: #fff;">${escapeHtml(error.message)}</p>
-            <p style="font-size: 0.9rem; margin-top: 15px; color: #a8b0c5;">Tipp: Ellenőrizd a games.json fájlt, valószínűleg hiányzik egy idézőjel vagy egy zárójel!</p>
+        <div class="load-error">
+          <h2><i class="fas fa-exclamation-triangle"></i> Rendszerhiba</h2>
+          <p>Nem sikerült betölteni a játékokat.</p>
+          <p style="font-family: var(--font-mono); background: rgba(0,0,0,0.45); padding: 10px; border-radius: 8px; margin-top: 10px; color: #fff;">${escapeHtml(error.message)}</p>
         </div>`;
     }
   }
 
-  // ─── ADATFELDOLGOZÁS ÉS SZŰRŐK ──────────────────────────────────────────
+  function getPrimaryReleaseTimestamp(game) {
+    if (!Array.isArray(game.releaseDates) || game.releaseDates.length === 0) return 0;
+    const valid = game.releaseDates
+      .map((rd) => (rd && rd.date ? new Date(rd.date).getTime() : NaN))
+      .filter((t) => !isNaN(t));
+    return valid.length > 0 ? Math.min(...valid) : 0;
+  }
+
+  function getAddedTimestamp(game) {
+    if (!game.dateAdded || !/^\d{4}-\d{2}-\d{2}$/.test(game.dateAdded)) return 0;
+    const t = new Date(game.dateAdded).getTime();
+    return isNaN(t) ? 0 : t;
+  }
+
+  function updateStats(data) {
+    const counts = { total: data.length, inprogress: 0, completed: 0, planned: 0, noncompletable: 0 };
+    data.forEach((game) => {
+      const st = getGameStatus(game);
+      if (counts[st] !== undefined) counts[st]++;
+    });
+
+    const elTotal = document.getElementById("statTotal");
+    const elInProgress = document.getElementById("statInProgress");
+    const elCompleted = document.getElementById("statCompleted");
+    const elPlanned = document.getElementById("statPlanned");
+    const elEndless = document.getElementById("statEndless");
+
+    if (elTotal) elTotal.textContent = counts.total;
+    if (elInProgress) elInProgress.textContent = counts.inprogress;
+    if (elCompleted) elCompleted.textContent = counts.completed;
+    if (elPlanned) elPlanned.textContent = counts.planned;
+    if (elEndless) elEndless.textContent = counts.noncompletable;
+  }
 
   function preprocessData(data) {
+    const catCounts = new Map();
+    const devCounts = new Map();
+
+    data.forEach((g) => {
+      (Array.isArray(g.category) ? g.category : []).forEach((c) => {
+        catCounts.set(c, (catCounts.get(c) || 0) + 1);
+      });
+      const devs = Array.isArray(g.developer) ? g.developer : g.developer ? [g.developer] : [];
+      devs.filter(Boolean).forEach((d) => {
+        devCounts.set(d, (devCounts.get(d) || 0) + 1);
+      });
+    });
+
     return {
-      categories: [...new Set(data.flatMap((game) => Array.isArray(game.category) ? game.category : []))].sort(),
-      developers: [
-        ...new Set(
-          data
-            .flatMap((game) =>
-              Array.isArray(game.developer) ? game.developer : [game.developer]
-            )
-            .filter(Boolean)
-        ),
-      ].sort(),
+      categories: Array.from(catCounts.keys()).sort((a, b) => a.localeCompare(b, "hu")),
+      developers: Array.from(devCounts.keys()).sort((a, b) => a.localeCompare(b, "hu")),
+      catCounts,
+      devCounts,
     };
   }
 
   function preloadImages() {
-    const gamesToPreload = gamesData.slice(0, 20);
-    gamesToPreload.forEach((game) => {
-      const img = new Image();
-      img.src = getCoverUrl(game);
-    });
+    gamesData
+      .filter((g) => g._hasCoverImage)
+      .slice(0, 14)
+      .forEach((game) => {
+        const img = new Image();
+        img.src = game._coverUrl;
+      });
   }
 
   function getCoverUrl(game) {
-    if (game.cover) return game.cover;
-    if (game.steamId) {
-      return `https://cdn.akamai.steamstatic.com/steam/apps/${game.steamId}/header.jpg`;
-    }
-    if (game.stores && game.stores.steam) {
-      return `https://cdn.akamai.steamstatic.com/steam/apps/${game.stores.steam}/header.jpg`;
-    }
-    return CONFIG.fallbackImage;
+    if (game.cover && String(game.cover).trim() !== "") return String(game.cover).trim();
+    if (game.steamId) return `https://cdn.akamai.steamstatic.com/steam/apps/${game.steamId}/header.jpg`;
+    return "";
   }
 
-  function generateFilters({ categories, developers }) {
+  function generateFilters({ categories, developers, catCounts, devCounts }) {
     categorySelect.innerHTML = `
       <option value="all">Összes kategória</option>
       ${categories.map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join("")}
@@ -176,24 +821,121 @@ function init() {
       <option value="all">Összes fejlesztő</option>
       ${developers.map((dev) => `<option value="${escapeHtml(dev)}">${escapeHtml(dev)}</option>`).join("")}
     `;
-    statusSelect.innerHTML = `
-      <option value="all">Összes állapot</option>
-      <option value="inprogress">Jelenleg futó végigjátszások</option>
-      <option value="planned">Tervezett játékok</option>
-      <option value="completed">Befejezett végigjátszások</option>
-      <option value="noncompletable">Nem befejezhető</option>
-    `;
+
+    customSelectInstances.get("categorySelect")?.setCounts(catCounts);
+    customSelectInstances.get("developerSelect")?.setCounts(devCounts);
+    syncAllCustomSelects();
   }
 
-  // ────────── FILTER ──────────────────────────────────────────────────────────
+  // ───────────────────────── SZŰRÉS ÉS RENDEZÉS ───────────────────────────
   function updateFilters() {
-    const term = searchInput.value.toLowerCase();
+    if (renderScheduled) return;
+    renderScheduled = true;
+    requestAnimationFrame(() => {
+      renderScheduled = false;
+      applyFiltersNow();
+    });
+  }
+
+  function getGameStatus(game) {
+    if (game.forceNonCompletable === true || game.nonCompletable === true) return "noncompletable";
+    if (game.forceCompleted === true || game.progress === 100) return "completed";
+    if (game.forceInProgress === true) return "inprogress";
+    if (game.forcePlanned === true || game.planned === true) return "planned";
+    if (typeof game.progress === "number" && game.progress > 0 && game.progress < 100) return "inprogress";
+    return "planned";
+  }
+
+  function sortGamesList(list, sortMode) {
+    const byTitleAsc = (a, b) =>
+      (a.title || "").localeCompare(b.title || "", "hu", { numeric: true, sensitivity: "base" });
+
+    return [...list].sort((a, b) => {
+      if (sortMode === "title-desc") return byTitleAsc(b, a);
+      if (sortMode === "progress-desc") {
+        const pa = typeof a.progress === "number" ? a.progress : -1;
+        const pb = typeof b.progress === "number" ? b.progress : -1;
+        return pb !== pa ? pb - pa : byTitleAsc(a, b);
+      }
+      if (sortMode === "release-desc") {
+        return b._primaryReleaseTime !== a._primaryReleaseTime
+          ? b._primaryReleaseTime - a._primaryReleaseTime
+          : byTitleAsc(a, b);
+      }
+      if (sortMode === "added-desc") {
+        return b._addedTime !== a._addedTime ? b._addedTime - a._addedTime : byTitleAsc(a, b);
+      }
+      return byTitleAsc(a, b);
+    });
+  }
+
+  function resetAllFilters() {
+    searchInput.value = "";
+    categorySelect.value = "all";
+    developerSelect.value = "all";
+    sortSelect.value = "title-asc";
+    selectedPlatform = "all";
+    selectedStatus = "all";
+    onlySteam100 = false;
+    updateFilters();
+  }
+
+  function applyFiltersNow() {
+    const term = searchInput.value.toLowerCase().trim();
     const category = categorySelect.value;
     const developer = developerSelect.value;
-    const status = statusSelect.value;
+    const sortMode = sortSelect.value;
+
+    syncAllCustomSelects();
+
+    clearSearchBtn.hidden = term.length === 0;
+
+    const secondaryActiveCount =
+      (category !== "all" ? 1 : 0) +
+      (developer !== "all" ? 1 : 0) +
+      (sortMode !== "title-asc" ? 1 : 0);
+
+    if (mobileFilterBadge) {
+      mobileFilterBadge.textContent = String(secondaryActiveCount);
+      mobileFilterBadge.hidden = secondaryActiveCount === 0;
+    }
+
+    const hasActiveFilter =
+      term.length > 0 ||
+      secondaryActiveCount > 0 ||
+      selectedStatus !== "all" ||
+      selectedPlatform !== "all" ||
+      onlySteam100;
+
+    resetFiltersBtn.hidden = !hasActiveFilter;
+
+    statPills.forEach((pill) => {
+      const isActive = pill.dataset.filterStatus === selectedStatus;
+      pill.classList.toggle("active", isActive);
+      if (selectedStatus !== "all") {
+        pill.classList.remove("is-in-view");
+      }
+    });
+
+    if (platformPillsContainer) {
+      platformPillsContainer.querySelectorAll(".chip-pill").forEach((pill) => {
+        pill.classList.toggle("active", pill.dataset.platform === selectedPlatform);
+      });
+    }
+
+    if (steam100Toggle) {
+      steam100Toggle.classList.toggle("active", onlySteam100);
+      steam100Toggle.setAttribute("aria-pressed", String(onlySteam100));
+    }
 
     let filtered = gamesData;
 
+    if (selectedPlatform !== "all") {
+      filtered = filtered.filter((game) => game._myPlatforms.includes(selectedPlatform));
+    }
+    if (onlySteam100) {
+      filtered = filtered.filter((game) => hasSteam100(game));
+    }
     if (category !== "all") {
       filtered = filtered.filter((game) => Array.isArray(game.category) && game.category.includes(category));
     }
@@ -203,116 +945,158 @@ function init() {
       );
     }
     if (term) {
-      filtered = filtered.filter((game) => (game.title || "").toLowerCase().includes(term));
-    }
-    if (status !== "all") {
       filtered = filtered.filter((game) => {
-        if (status === "noncompletable") return game.nonCompletable === true;
-        if (status === "completed") return game.progress === 100;
-        if (status === "inprogress") {
-          return !game.nonCompletable && typeof game.progress === "number" && game.progress > 0 && game.progress < 100;
-        }
-        if (status === "planned") {
-          return (game.planned === true || game.progress === 0 || game.progress === null || game.progress === undefined) && !game.nonCompletable && game.progress !== 100;
-        }
-        return true;
+        const title = (game.title || "").toLowerCase();
+        const devs = (game.developer || []).join(" ").toLowerCase();
+        const cats = (game.category || []).join(" ").toLowerCase();
+        return title.includes(term) || devs.includes(term) || cats.includes(term);
       });
     }
-    filtered.sort((a, b) => {
-      return (a.title || "").localeCompare(b.title || "", "hu", { 
-        numeric: true, 
-        sensitivity: "base" 
-      });
-    });
+    if (selectedStatus !== "all") {
+      filtered = filtered.filter((game) => getGameStatus(game) === selectedStatus);
+    }
 
-    displayGames(filtered);
+    if (resultsCount) {
+      resultsCount.textContent = `${filtered.length} találat`;
+    }
+
+    displayGames(sortGamesList(filtered, sortMode));
   }
 
-  // ─── SZEKCIÓK GENERÁLÁSA ──────────────────────────────────────────────────
+  // ───────────────────────── SCROLLSPY & MEGJELENÍTÉS ──────────────────────
+  function setupSectionScrollspy(renderedTypes) {
+    if (sectionObserver) {
+      sectionObserver.disconnect();
+      sectionObserver = null;
+    }
 
-  function displayGames(games) {
-    countdownIntervals.forEach(clearInterval);
-    countdownIntervals = [];
+    statPills.forEach((pill) => pill.classList.remove("is-in-view"));
 
-    const sorted = [...games];
+    if (selectedStatus !== "all" || renderedTypes.length < 2 || !("IntersectionObserver" in window)) {
+      return;
+    }
 
-    const nonCompletable = sorted.filter((game) => game.forceNonCompletable === true);
-    const completed = sorted.filter((game) => game.forceCompleted === true && !game.forceNonCompletable);
-    const inprogress = sorted.filter((game) => game.forceInProgress === true && !game.forceNonCompletable && !game.forceCompleted);
-    const planned = sorted.filter((game) => game.forcePlanned === true && !game.forceNonCompletable && !game.forceCompleted && !game.forceInProgress);
+    const sectionEls = renderedTypes
+      .map((type) => document.getElementById(`section-${type}`))
+      .filter(Boolean);
 
-    const remainingGames = sorted.filter(
-      (game) => !nonCompletable.includes(game) && !completed.includes(game) && !inprogress.includes(game) && !planned.includes(game)
+    sectionObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const type = entry.target.id.replace("section-", "");
+            statPills.forEach((pill) => {
+              pill.classList.toggle("is-in-view", pill.dataset.filterStatus === type);
+            });
+          }
+        });
+      },
+      { rootMargin: "-20% 0px -65% 0px", threshold: 0 }
     );
 
-    remainingGames.forEach((game) => {
-      if (game.nonCompletable === true) nonCompletable.push(game);
-      else if (game.progress === 100) completed.push(game);
-      else if (game.planned === true) planned.push(game);
-      else if (typeof game.progress === "number" && game.progress > 0 && game.progress < 100) inprogress.push(game);
-      else planned.push(game);
-    });
+    sectionEls.forEach((sec) => sectionObserver.observe(sec));
+  }
 
-    const naturalSort = (a, b) => {
-      return (a.title || "").localeCompare(b.title || "", "hu", { 
-        numeric: true, 
-        sensitivity: "base" 
-      });
+  function displayGames(games) {
+    if (games.length === 0) {
+      setupSectionScrollspy([]);
+      gamesContainer.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-gamepad" aria-hidden="true"></i>
+          <h2>Nincs találat</h2>
+          <p>A megadott szűrőkkel nem található játék. Próbálj meg másik kifejezést vagy állítsd alaphelyzetbe a szűrőket.</p>
+          <button type="button" id="emptyResetBtn" class="empty-reset-btn">
+            <i class="fas fa-rotate-left" aria-hidden="true"></i>
+            <span>Szűrők alaphelyzetbe állítása</span>
+          </button>
+        </div>
+      `;
+      const emptyResetBtn = document.getElementById("emptyResetBtn");
+      if (emptyResetBtn) {
+        emptyResetBtn.addEventListener("click", resetAllFilters);
+      }
+      return;
+    }
+
+    const groups = {
+      inprogress: [],
+      completed: [],
+      planned: [],
+      noncompletable: [],
     };
 
-    inprogress.sort(naturalSort);
-    completed.sort(naturalSort);
-    planned.sort(naturalSort);
-    nonCompletable.sort(naturalSort);
-
-    gamesContainer.innerHTML = `
-        ${createSection("Jelenleg futó végigjátszások", inprogress, "inprogress")}
-        ${createSection("Befejezett végigjátszások", completed, "completed")}
-        ${createSection("Tervezett játékok", planned, "planned")}
-        ${createSection("Nem befejezhető játékok", nonCompletable, "noncompletable")}
-    `;
-
-    document.querySelectorAll(".game-card").forEach((cardElement) => {
-      const detailsBtn = cardElement.querySelector(".btn-details");
-      if (detailsBtn) {
-        detailsBtn.replaceWith(detailsBtn.cloneNode(true));
-        const newBtn = cardElement.querySelector(".btn-details");
-        newBtn.addEventListener("click", () => toggleDetails(cardElement));
-      }
+    games.forEach((game) => {
+      groups[getGameStatus(game)].push(game);
     });
 
-    setTimeout(() => {
-      document.querySelectorAll(".progress-fill").forEach((bar) => {
+    const fragment = document.createDocumentFragment();
+    const renderedTypes = [];
+
+    const sections = [
+      { title: "Jelenleg futó végigjátszások", icon: "fa-fire", games: groups.inprogress, type: "inprogress" },
+      { title: "Befejezett végigjátszások", icon: "fa-trophy", games: groups.completed, type: "completed" },
+      { title: "Tervezett játékok", icon: "fa-bookmark", games: groups.planned, type: "planned" },
+      { title: "Nem befejezhető játékok", icon: "fa-infinity", games: groups.noncompletable, type: "noncompletable" },
+    ];
+
+    sections.forEach(({ title, icon, games: sectionGames, type }) => {
+      if (sectionGames.length === 0) return;
+
+      renderedTypes.push(type);
+
+      const section = document.createElement("section");
+      section.id = `section-${type}`;
+      section.className = `games-section ${type}-section`;
+      section.innerHTML = `
+        <div class="section-header">
+          <h2 class="section-title"><i class="fas ${icon}" aria-hidden="true"></i> ${title}</h2>
+          <span class="section-count">${sectionGames.length} db</span>
+        </div>
+      `;
+
+      const grid = document.createElement("div");
+      grid.className = "games-grid";
+
+      sectionGames.forEach((game) => {
+        let card = cardElements.get(game);
+        if (!card) {
+          card = createGameCardElement(game);
+          cardElements.set(game, card);
+        }
+        grid.appendChild(card);
+      });
+
+      section.appendChild(grid);
+      fragment.appendChild(section);
+    });
+
+    gamesContainer.replaceChildren(fragment);
+    setupSectionScrollspy(renderedTypes);
+
+    requestAnimationFrame(() => {
+      document.querySelectorAll(".cover-progress-fill").forEach((bar) => {
         const progress = bar.parentElement.getAttribute("data-progress");
         bar.style.width = progress ? `${progress}%` : "0%";
       });
-      initCountdowns();
-    }, 100);
+      startCountdowns();
+    });
   }
 
-  function createSection(title, games, type) {
-    if (games.length === 0) return "";
-    return `
-      <div class="games-section ${type}-section">
-          <h2 class="section-title">${title}</h2>
-          <div class="games-grid">
-              ${games.map((game) => createGameCard(game)).join("")}
-          </div>
-      </div>
-    `;
-  }
-
-  // ─── KÁRTYA STRUKTÚRA ────────────────────────────────────────────────────
-
-  function createGameCard(game) {
+  // ───────────────────────── KÁRTYA GENERÁLÁS ─────────────────────────────
+  function createGameCardElement(game) {
     const isNew = checkIfNew(game.dateAdded);
-    const isPrePurchase = Array.isArray(game.developmentStatus) ? game.developmentStatus.includes("pre-purchase") : game.developmentStatus === "pre-purchase";
-    const hasProgress = typeof game.progress === "number";
+    const isPrePurchase = Array.isArray(game.developmentStatus)
+      ? game.developmentStatus.includes("pre-purchase")
+      : game.developmentStatus === "pre-purchase";
+    const hasProgress = typeof game.progress === "number" && !game.nonCompletable && !game.forceCompleted;
+    const isComplete = hasProgress && game.progress === 100;
+    const isSteam100 = hasSteam100(game);
+    const status = getGameStatus(game);
 
-    let status = "planned";
-    if (game.forceNonCompletable || game.nonCompletable) status = "noncompletable";
-    else if (game.forceCompleted || game.progress === 100) status = "completed";
-    else if (game.forceInProgress || (game.progress > 0 && game.progress < 100)) status = "inprogress";
+    const isLikelyPortraitArt =
+      !game.steamId &&
+      game._myPlatforms.length === 1 &&
+      game._myPlatforms[0] === "mobile";
 
     let countdownHTML = "";
     if (isPrePurchase && game.releaseDates) {
@@ -321,141 +1105,372 @@ function init() {
         const gameTitleId = (game.title || "game").replace(/[^a-z0-9]/gi, "-").toLowerCase();
         countdownHTML = `
           <div class="countdown-container">
-              <div id="countdown-${gameTitleId}" class="countdown-timer" data-release-date="${fullRelease.date}"></div>
+            <div id="countdown-${gameTitleId}" class="countdown-timer" data-release-date="${fullRelease.date}"></div>
           </div>
         `;
       }
     }
 
-    return `
-      <div class="game-card" data-status="${status}">
-          <div class="game-cover">
-              <img src="${getCoverUrl(game)}" alt="${escapeHtml(game.title)}" onerror="if(!this.dataset.fallback){this.dataset.fallback='true';this.src='${CONFIG.fallbackImage}';}" loading="lazy">
-              ${isNew ? '<div class="new-badge">ÚJ</div>' : ""}
-              ${isPrePurchase ? '<div class="pre-purchase-badge">ELŐRENDELHETŐ</div>' : ""}
-              <div class="game-actions">${createActionButtons(game)}</div>
+    const trailerBtnHtml = game.videoId
+      ? `<button type="button" class="cover-trailer-btn" title="Előzetes megtekintése" aria-label="${escapeHtml(game.title)} előzetes megtekintése">
+           <i class="fab fa-youtube" aria-hidden="true"></i>
+           <span>Előzetes</span>
+         </button>`
+      : "";
+
+    const coverMediaHtml = game._hasCoverImage
+      ? `<div class="cover-backdrop" style="background-image: url('${escapeHtml(game._coverUrl)}');"></div>
+         <img class="cover-main-img" src="${escapeHtml(game._coverUrl)}" alt="${escapeHtml(game.title)} borítókép" loading="lazy" decoding="async">`
+      : createFallbackArtHTML(game.title);
+
+    const coverProgressHtml = hasProgress
+      ? `<div class="cover-progress-track" data-progress="${game.progress}" role="progressbar" aria-valuenow="${game.progress}" aria-valuemin="0" aria-valuemax="100" aria-label="Haladás: ${game.progress}%">
+           <div class="cover-progress-fill ${isComplete ? "is-complete" : ""}"></div>
+         </div>`
+      : "";
+
+    // Műfajok (1 sorra korlátozva: első 3 + "+N" lenyitó gomb)
+    const categories = Array.isArray(game.category) ? game.category : [];
+    const visibleGenres = categories.slice(0, CONFIG.maxVisibleGenres);
+    const hiddenGenres = categories.slice(CONFIG.maxVisibleGenres);
+
+    const visibleGenresHtml = visibleGenres
+      .map((cat) => `<button type="button" class="category-tag clickable-tag" data-filter-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`)
+      .join("");
+
+    const hiddenGenresHtml =
+      hiddenGenres.length > 0
+        ? `<span class="extra-genres-wrap" hidden>${hiddenGenres
+            .map((cat) => `<button type="button" class="category-tag clickable-tag" data-filter-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`)
+            .join("")}</span>
+           <button type="button" class="category-tag category-overflow-btn" data-extra-count="${hiddenGenres.length}" title="${escapeHtml(hiddenGenres.join(", "))}" aria-expanded="false">+${hiddenGenres.length}</button>`
+        : "";
+
+    const card = document.createElement("article");
+    card.className = "game-card";
+    card.dataset.status = status;
+    card.innerHTML = `
+      <div class="game-cover ${isLikelyPortraitArt ? "is-portrait-art" : ""}">
+        ${coverMediaHtml}
+        <div class="cover-badges">
+          ${isNew ? '<span class="new-badge">ÚJ</span>' : ""}
+          ${isPrePurchase ? '<span class="pre-purchase-badge">ELŐRENDELHETŐ</span>' : ""}
+          ${game.forceCompleted ? '<span class="forced-badge">BEFEJEZETT</span>' : ""}
+          ${isSteam100 ? `<span class="steam-100-badge" title="Steam Achievements: 100%"><i class="fas fa-trophy"></i> 100%</span>` : ""}
+        </div>
+        ${trailerBtnHtml}
+        ${coverProgressHtml}
+      </div>
+      <div class="game-info">
+        ${countdownHTML}
+        <div class="game-header">
+          <h3 class="game-title">${escapeHtml(game.title)}</h3>
+          ${hasProgress ? `<div class="game-progress ${isComplete ? "is-complete" : ""}">${game.progress}%</div>` : ""}
+        </div>
+        ${createGameDetails(game)}
+        <div class="bottom-tags-container">
+          <div class="category-tags">
+            ${visibleGenresHtml}
+            ${hiddenGenresHtml}
           </div>
-          <div class="game-info">
-              ${countdownHTML}
-              <div class="game-header">
-                  <h3 class="game-title">${escapeHtml(game.title)}</h3>
-                  ${hasProgress ? `<div class="game-progress">${game.progress}%</div>` : ""}
-              </div>
-              ${createGameDetails(game)}
-              
-              <div class="bottom-tags-container">
-                  <div class="game-detail-row">
-                      <div class="category-tags">${Array.isArray(game.category) ? game.category.map((cat) => `<span class="category-tag">${escapeHtml(cat)}</span>`).join("") : ""}</div>
-                  </div>
-                  ${hasProgress ? `
-                      <div class="progress-bar" data-progress="${game.progress}">
-                          <div class="progress-fill"></div>
-                      </div>
-                  ` : ""}
-              </div>
-          </div>
+        </div>
       </div>
     `;
-  }
 
-  // ─── RÉSZLETEK ÉS PLATFORM METADATOK ──────────────────────────────────
-
-  function createGameDetails(game) {
-    let releaseDatesHtml = "";
-    
-    if (game.releaseDates && Array.isArray(game.releaseDates)) {
-      let validDates = game.releaseDates.filter(rd => {
-        if (!rd) return false;
-        if (rd.type === "announced") return true; 
-        return rd.date && rd.date.toLowerCase() !== "nincs adat"; 
-      });
-      
-      const platformOrder = {
-        "pc": 1,
-        "linux": 2,
-        "mac": 3,
-        "xbox": 4,
-        "ps": 5,
-        "switch": 6,
-        "mobile": 7
-      };
-
-      validDates.sort((a, b) => {
-        let orderA = platformOrder[(a.platform || "").toLowerCase()] || 99;
-        let orderB = platformOrder[(b.platform || "").toLowerCase()] || 99;
-        return orderA - orderB;
+    // Borítókép arány felismerés és hiba-fallback
+    const coverEl = card.querySelector(".game-cover");
+    const coverImg = card.querySelector(".cover-main-img");
+    if (coverEl && coverImg) {
+      coverImg.addEventListener("load", () => {
+        if (
+          coverImg.naturalWidth > 0 &&
+          coverImg.naturalHeight > 0 &&
+          coverImg.naturalWidth / coverImg.naturalHeight < 1.35
+        ) {
+          coverEl.classList.add("is-portrait-art");
+        }
       });
 
-      if (validDates.length > 0) {
-        releaseDatesHtml = `<div class="release-dates-grid">`;
-        validDates.forEach((release) => {
-          const platformIcons = {
-            pc: '<i class="fab fa-windows"></i> PC',
-            ps: '<i class="fab fa-playstation"></i> PlayStation',
-            xbox: '<i class="fab fa-xbox"></i> Xbox',
-            switch: '<i class="fas fa-gamepad"></i> Nintendo Switch 2',
-            linux: '<i class="fab fa-linux"></i> Linux',
-            mac: '<i class="fab fa-apple"></i> Mac',
-            mobile: '<i class="fab fa-android"></i> Mobil',
-          };
-
-          const typeLabel = {
-            "full-release": "Teljes kiadás",
-            "early-access": "Early Access",
-            "remastered": "Remastered",
-            "server-closed": "Szerverek leállítva",
-            "in-development": "Fejlesztés alatt",
-            "announced": "Bejelentve"
-          }[release.type] || release.type;
-
-          let platClass = (release.platform || "").toLowerCase();
-          const platformName = platformIcons[platClass] || escapeHtml(release.platform);
-
-          const hasDate = release.date && typeof release.date === "string" && release.date.trim() !== "";
-
-          let displayText = "";
-
-          if (release.type === "announced") {
-            displayText = hasDate 
-              ? `${platformName} – ${typeLabel} – ${formatDate(release.date)}`
-              : `${platformName} – ${typeLabel}`;
-          } else {
-            displayText = hasDate
-              ? `${platformName} – ${typeLabel}: ${formatDate(release.date)}`
-              : `${platformName} – ${typeLabel}`;
-          }
-
-          releaseDatesHtml += `
-            <div class="release-date platform-${platClass}">
-              ${displayText}
-            </div>
-          `;
-        });
-        releaseDatesHtml += `</div>`;
-      }
-    } else if (game.releaseDate) {
-      releaseDatesHtml = `<div class="release-date">Megjelenés: ${formatDate(game.releaseDate)}</div>`;
+      coverImg.addEventListener("error", () => {
+        const backdrop = coverEl.querySelector(".cover-backdrop");
+        if (backdrop) backdrop.remove();
+        coverImg.remove();
+        coverEl.classList.remove("is-portrait-art");
+        coverEl.insertAdjacentHTML("afterbegin", createFallbackArtHTML(game.title));
+      });
     }
 
-    let developmentStatusHtml = "";
-    if (game.developmentStatus) {
-      const statusList = (Array.isArray(game.developmentStatus) ? game.developmentStatus : [game.developmentStatus])
-                          .filter(s => s !== "pre-purchase");
-      if (statusList.length > 0) {
-        developmentStatusHtml = `
-          <div class="game-detail-row">
-              <div class="development-status-container">
-                  ${statusList.map((status) => `
-                      <div class="development-status ${status}">
-                          <i class="fas ${getStatusIcon(status)}"></i> ${getStatusText(status)}
-                      </div>
-                  `).join("")}
-              </div>
+    // Műfaj "+N" lenyitó
+    const overflowBtn = card.querySelector(".category-overflow-btn");
+    if (overflowBtn) {
+      overflowBtn.addEventListener("click", () => {
+        const extraWrap = card.querySelector(".extra-genres-wrap");
+        if (!extraWrap) return;
+        const willShow = extraWrap.hidden;
+        extraWrap.hidden = !willShow;
+        overflowBtn.setAttribute("aria-expanded", String(willShow));
+        overflowBtn.textContent = willShow ? "−" : `+${overflowBtn.dataset.extraCount}`;
+      });
+    }
+
+    const trailerBtn = card.querySelector(".cover-trailer-btn");
+    if (trailerBtn && game.videoId) {
+      trailerBtn.addEventListener("click", () =>
+        window.showTrailer(game.videoId, game._hasCoverImage ? game._coverUrl : "", game.title)
+      );
+    }
+
+    card.querySelectorAll("[data-filter-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        categorySelect.value = btn.dataset.filterCat;
+        updateFilters();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    });
+
+    card.querySelectorAll("[data-filter-dev]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        developerSelect.value = btn.dataset.filterDev;
+        updateFilters();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    });
+
+    const releaseToggle = card.querySelector(".release-toggle-btn");
+    if (releaseToggle) {
+      releaseToggle.addEventListener("click", () => {
+        const extraList = card.querySelector(".release-extra-list");
+        if (!extraList) return;
+        const isHidden = extraList.hidden;
+        extraList.hidden = !isHidden;
+        const label = releaseToggle.dataset.collapsedLabel;
+        releaseToggle.innerHTML = isHidden
+          ? `<i class="fas fa-chevron-up"></i> Kevesebb kiadás`
+          : `<i class="fas fa-chevron-down"></i> ${label}`;
+      });
+    }
+
+    return card;
+  }
+
+  function renderReleaseLine(release) {
+    const platformIcons = {
+      pc: '<i class="fas fa-desktop"></i>',
+      ps: '<i class="fab fa-playstation"></i>',
+      xbox: '<i class="fab fa-xbox"></i>',
+      switch: '<i class="fas fa-gamepad"></i>',
+      linux: '<i class="fab fa-linux"></i>',
+      mac: '<i class="fab fa-apple"></i>',
+      mobile: '<i class="fas fa-mobile-screen"></i>',
+    };
+
+    const platformLabels = {
+      pc: "PC",
+      ps: "PlayStation",
+      xbox: "Xbox",
+      switch: "Nintendo Switch",
+      linux: "Linux",
+      mac: "Mac",
+      mobile: "Mobil",
+    };
+
+    const typeLabel = {
+      "full-release": "Teljes kiadás",
+      "early-access": "Early Access",
+      remastered: "Remastered",
+      "server-closed": "Szerverek leállítva",
+      "in-development": "Fejlesztés alatt",
+      announced: "Bejelentve",
+    }[release.type] || release.type;
+
+    const platClass = (release.platform || "").toLowerCase();
+    const iconHtml = platformIcons[platClass] || '<i class="fas fa-calendar"></i>';
+    const platName = platformLabels[platClass] || escapeHtml(release.platform);
+    const hasDate = release.date && typeof release.date === "string" && release.date.trim() !== "";
+
+    const textHtml = hasDate
+      ? `${platName} · ${typeLabel}: <span class="meta-line-date">${escapeHtml(formatDate(release.date))}</span>`
+      : `${platName} · ${typeLabel}`;
+
+    return `<div class="meta-line platform-${platClass}">${iconHtml}<span>${textHtml}</span></div>`;
+  }
+
+  function createMyPlatformsBadges(game) {
+    const badges = [];
+    if (game._myPlatforms.includes("pc")) {
+      badges.push(`<span class="my-platform-badge is-pc" title="Játszható PC-n"><i class="fas fa-desktop" aria-hidden="true"></i> PC</span>`);
+    }
+    if (game._myPlatforms.includes("mobile")) {
+      badges.push(`<span class="my-platform-badge is-mobile" title="Játszható Mobilon"><i class="fas fa-mobile-screen" aria-hidden="true"></i> Mobil</span>`);
+    }
+    if (game.hasDLC) {
+      badges.push(`<span class="dlc-pill" title="Tartalmaz DLC-t">+DLC</span>`);
+    }
+    return badges.length > 0 ? `<div class="my-platform-group">${badges.join("")}</div>` : "";
+  }
+
+  function createGameDetails(game) {
+    // 1. Személyes végigjátszási adatok
+    const playLogLines = [];
+
+    const isCompleted = game.progress === 100 || game.forceCompleted === true;
+    if (isCompleted && game.finishDate) {
+      playLogLines.push(
+        `<div class="meta-line is-finished"><i class="fas fa-trophy"></i><span>Végigjátszva: <strong>${escapeHtml(formatDate(game.finishDate))}</strong></span></div>`
+      );
+    }
+
+    const steamPercent = getSteamAchievementPercent(game);
+    if (steamPercent !== null) {
+      const formattedAchTime = formatAchievementDate(game.steam100Date);
+      const timeSpan = formattedAchTime
+        ? ` <span class="achievement-date">(${escapeHtml(formattedAchTime)})</span>`
+        : "";
+      playLogLines.push(
+        `<div class="meta-line is-steam"><i class="fab fa-steam"></i><span>Steam Achievements: <strong>${steamPercent}%</strong>${timeSpan}</span></div>`
+      );
+    }
+
+    if (game.playTime && game.playTime !== "Ismeretlen") {
+      playLogLines.push(
+        `<div class="meta-line is-playtime"><i class="fas fa-clock"></i><span>Játékidő: ${escapeHtml(game.playTime)}</span></div>`
+      );
+    }
+
+    const playLogHtml = playLogLines.length > 0 ? `<div class="meta-specs-block">${playLogLines.join("")}</div>` : "";
+
+    // 2. Laposított Áruházak & Megjelenés szekció
+    const storeLinksHtml =
+      game._storeLinks.length > 0
+        ? `<div class="store-links-row">
+            ${game._storeLinks
+              .map(
+                (st) =>
+                  `<a href="${st.url}" target="_blank" rel="noopener noreferrer" class="store-chip ${st.cls}" title="Megnyitás: ${st.label}">
+                    ${st.icon}
+                    <span>${st.label}</span>
+                  </a>`
+              )
+              .join("")}
+          </div>`
+        : "";
+
+    let releaseSectionHtml = "";
+    if (game.releaseDates && Array.isArray(game.releaseDates)) {
+      const validDates = game.releaseDates.filter((rd) => {
+        if (!rd) return false;
+        if (rd.type === "announced") return true;
+        return rd.date && rd.date.toLowerCase() !== "nincs adat";
+      });
+
+      const platformOrder = { pc: 1, mobile: 2, linux: 3, mac: 4, ps: 5, xbox: 6, switch: 7 };
+      validDates.sort(
+        (a, b) =>
+          (platformOrder[(a.platform || "").toLowerCase()] || 99) -
+          (platformOrder[(b.platform || "").toLowerCase()] || 99)
+      );
+
+      if (validDates.length > 0) {
+        const myPlatformDates = validDates.filter((rd) => {
+          const p = (rd.platform || "").toLowerCase();
+          return p === "pc" || p === "mobile";
+        });
+
+        const primaryDates = myPlatformDates.length > 0 ? myPlatformDates : validDates.slice(0, 1);
+        const primarySet = new Set(primaryDates);
+        const extraDates = validDates.filter((rd) => !primarySet.has(rd));
+
+        const shortPlatNames = {
+          ps: "PS",
+          xbox: "Xbox",
+          switch: "Switch",
+          linux: "Linux",
+          mac: "Mac",
+          pc: "PC",
+          mobile: "Mobil",
+        };
+
+        const extraPlatSummary = Array.from(
+          new Set(extraDates.map((rd) => shortPlatNames[(rd.platform || "").toLowerCase()] || rd.platform))
+        ).join(", ");
+
+        const collapsedLabel = extraPlatSummary
+          ? `+${extraDates.length} további platform (${escapeHtml(extraPlatSummary)})`
+          : `+${extraDates.length} további kiadás`;
+
+        releaseSectionHtml = `
+          <div class="release-lines-group">
+            ${primaryDates.map(renderReleaseLine).join("")}
+            ${
+              extraDates.length > 0
+                ? `
+                  <div class="release-extra-list" hidden>
+                    ${extraDates.map(renderReleaseLine).join("")}
+                  </div>
+                  <button type="button" class="release-toggle-btn" data-collapsed-label="${collapsedLabel}">
+                    <i class="fas fa-chevron-down"></i> ${collapsedLabel}
+                  </button>
+                `
+                : ""
+            }
           </div>
         `;
       }
     }
-    
+
+    const storeAndReleaseBlockHtml =
+      storeLinksHtml || releaseSectionHtml
+        ? `
+          <div class="store-release-section">
+            <div class="store-box-header">
+              <span><i class="fas fa-store" aria-hidden="true"></i> Áruházak &amp; Megjelenés</span>
+            </div>
+            ${storeLinksHtml}
+            ${releaseSectionHtml}
+          </div>
+        `
+        : "";
+
+    // 3. De-pilled inline metaadatok (Fejlesztő · Mód · Állapot)
+    const inlineParts = [];
+
+    if (game.developer && game.developer.length > 0) {
+      const devs = Array.isArray(game.developer) ? game.developer : [game.developer];
+      const firstDev = escapeHtml(devs[0]);
+      const extra = devs.length > 1 ? ` <span class="dev-extra">+${devs.length - 1}</span>` : "";
+      const titleAttr = devs.length > 1 ? `title="${escapeHtml(devs.join(", "))}"` : "";
+      inlineParts.push(
+        `<button type="button" class="inline-dev-link clickable-tag" data-filter-dev="${firstDev}" ${titleAttr}>${firstDev}${extra}</button>`
+      );
+    }
+
+    if (game.multiplayer && game.multiplayer.length > 0) {
+      const mpLabels = game.multiplayer.map((mp) =>
+        mp === "local" ? "Helyi" : mp === "singleplayer" ? "Egyjátékos" : "Online"
+      );
+      inlineParts.push(`<span class="inline-mode-text">${escapeHtml(mpLabels.join(" / "))}</span>`);
+    }
+
+    if (game.developmentStatus) {
+      const statusList = (
+        Array.isArray(game.developmentStatus)
+          ? game.developmentStatus
+          : String(game.developmentStatus).split(",")
+      )
+        .map((s) => s.trim())
+        .filter((s) => s && s !== "pre-purchase");
+
+      statusList.forEach((st) => {
+        inlineParts.push(`<span class="inline-status-text ${escapeHtml(st)}">${escapeHtml(getStatusText(st))}</span>`);
+      });
+    }
+
+    const inlineMetaHtml =
+      inlineParts.length > 0
+        ? `<div class="meta-inline-list">${inlineParts.join('<span class="meta-dot" aria-hidden="true">·</span>')}</div>`
+        : "";
+
+    // 4. Megjegyzés
     let commentHtml = "";
     const commentSource = game.comment || (Array.isArray(game.comments) ? game.comments.join("; ") : game.comments);
     if (commentSource) {
@@ -471,200 +1486,112 @@ function init() {
 
     return `
       <div class="game-details">
-          <div class="meta-inline-row">
-              <div class="platform-tags">${createPlatformTag(game)}</div>
-              ${game.developer ? `<span class="developer-tag"><i class="fas fa-code"></i> ${escapeHtml(Array.isArray(game.developer) ? game.developer[0] : game.developer)}</span>` : ""}
-              ${game.multiplayer && game.multiplayer.length > 0 ? `
-                  <span class="multiplayer-tag ${escapeHtml(game.multiplayer[0])}">
-                      <i class="fas ${game.multiplayer[0] === "local" ? "fa-users" : game.multiplayer[0] === "singleplayer" ? "fa-user" : "fa-globe"}"></i>
-                      ${game.multiplayer[0] === "local" ? "Helyi" : game.multiplayer[0] === "singleplayer" ? "Egyjátékos" : "Online"}
-                  </span>
-              ` : ""}
-          </div>
-
-          ${developmentStatusHtml}
-          ${releaseDatesHtml}
-          
-          ${game.progress === 100 && game.finishDate ? `<div class="finished-date"><i class="fas fa-trophy"></i> Végigjátszva: ${formatDate(game.finishDate)}</div>` : ""}
-          ${game.playTime ? `<div class="playtime"><i class="fas fa-clock"></i> Játékidő: ${escapeHtml(game.playTime)}</div>` : ""}
-          ${commentHtml}
+        <div class="meta-identity-row">
+          ${createMyPlatformsBadges(game)}
+          ${inlineMetaHtml}
+        </div>
+        ${playLogHtml}
+        ${commentHtml}
+        ${storeAndReleaseBlockHtml}
       </div>
     `;
   }
 
-  // ─── PLATFORM TAG  ──────────────────────
-
-  function createPlatformTag(game) {
-    let platformTags = "";
-    const platformsSet = new Set();
-    
-    if (game.platforms && Array.isArray(game.platforms) && game.platforms.length > 0) {
-      game.platforms.forEach((platform) => {
-        if (!platform) return;
-        const pLower = platform.toString().toLowerCase();
-        if (pLower.includes("pc") || pLower.includes("windows")) platformsSet.add("pc");
-        if (pLower.includes("playstation") || pLower.includes("ps")) platformsSet.add("ps");
-        if (pLower.includes("xbox")) platformsSet.add("xbox");
-        if (pLower.includes("switch") || pLower.includes("nintendo")) platformsSet.add("switch");
-        if (pLower.includes("linux")) platformsSet.add("linux");
-        if (pLower.includes("mac") || pLower.includes("apple")) platformsSet.add("mac");
-        if (pLower.includes("mobile") || pLower.includes("android") || pLower.includes("ios")) platformsSet.add("mobile");
-      });
-    }
-
-    if (platformsSet.size === 0) return "";
-
-    const icons = {
-      pc: '<span class="platform-tag" title="PC"><i class="fab fa-windows"></i></span>',
-      ps: '<span class="platform-tag" title="PlayStation"><i class="fab fa-playstation"></i></span>',
-      xbox: '<span class="platform-tag" title="Xbox"><i class="fab fa-xbox"></i></span>',
-      switch: '<span class="platform-tag" title="Nintendo Switch 2"><i class="fas fa-gamepad"></i></span>',
-      linux: '<span class="platform-tag" title="Linux"><i class="fab fa-linux"></i></span>',
-      mac: '<span class="platform-tag" title="Mac"><i class="fab fa-apple"></i></span>',
-      mobile: '<span class="platform-tag" title="Mobil"><i class="fab fa-android"></i></span>',
-    };
-
-    const platformOrder = {
-      "pc": 1,
-      "linux": 2,
-      "mac": 3,
-      "xbox": 4,
-      "ps": 5,
-      "switch": 6,
-      "mobile": 7
-    };
-
-    const sortedPlatforms = Array.from(platformsSet).sort((a, b) => {
-      return (platformOrder[a] || 99) - (platformOrder[b] || 99);
-    });
-
-    sortedPlatforms.forEach((p) => {
-      platformTags += icons[p] || "";
-    });
-
-    if (game.hasDLC) platformTags += `<span class="dlc-tag" title="DLC"><i class="fas fa-puzzle-piece"></i></span>`;
-    return platformTags;
-  }
-
-  // ─── UTILITY FUNKCIÓK ──────────────────────────────────────────────────
-
-  function getStatusIcon(status) {
-    return { "in-development": "fa-tools", "early-access": "fa-exclamation-triangle", "server-closed": "fa-server", remastered: "fa-redo-alt", "full-release": "fa-check-circle" }[status] || "fa-info-circle";
-  }
-
   function getStatusText(status) {
-    return { "in-development": "Fejlesztés alatt", "early-access": "Early Access", "server-closed": "Szerverek bezárva", remastered: "Remastered", "full-release": "Teljes kiadás" }[status] || status;
+    return (
+      {
+        "in-development": "Fejlesztés alatt",
+        "early-access": "Early Access",
+        "server-closed": "Szerverek bezárva",
+        remastered: "Remastered",
+        "full-release": "Teljes kiadás",
+      }[status] || status
+    );
   }
 
   function checkIfNew(date) {
     if (!date) return false;
-    return Math.floor((new Date() - new Date(date)) / (1000 * 60 * 60 * 24)) < 7;
+    const d = new Date(date);
+    if (isNaN(d.getTime())) return false;
+    return Math.floor((new Date() - d) / (1000 * 60 * 60 * 24)) < 7;
   }
 
-  // ─── FORMATDATE  ──────────────────────────────
-
   function formatDate(dateString) {
-    if (!dateString || dateString === null || dateString === undefined) return "Nincs adat";
-    if (dateString.toLowerCase() === "nincs adat") return "Nincs adat";
-    
+    if (!dateString || String(dateString).toLowerCase() === "nincs adat") return "Nincs adat";
+    if (/^\d{4}-Q[1-4]$/i.test(String(dateString).trim())) return String(dateString).trim();
     const d = new Date(dateString);
-    if (isNaN(d.getTime())) return dateString; // Ha valamiért nem dátum
+    if (isNaN(d.getTime())) return String(dateString);
     return d.toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric" });
   }
 
   function escapeHtml(str) {
     if (str === null || str === undefined) return "";
-    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
-  // ─── COUNTDOWN  ──────────────────────
+  // ───────────────────────── COUNTDOWN ────────────────────────────────────
+  function startCountdowns() {
+    if (countdownIntervalId) {
+      clearInterval(countdownIntervalId);
+      countdownIntervalId = null;
+    }
 
-  function initCountdowns() {
-    countdownIntervals.forEach(clearInterval);
-    countdownIntervals = [];
+    const timers = Array.from(document.querySelectorAll(".countdown-timer"));
+    if (timers.length === 0) return;
 
-    document.querySelectorAll(".countdown-timer").forEach((timer) => {
-      const releaseDateStr = timer.dataset.releaseDate;
-      if (!releaseDateStr) return;
-      const releaseDate = new Date(releaseDateStr);
-      if (isNaN(releaseDate.getTime())) return;
+    const update = () => {
+      let anyActive = false;
+      timers.forEach((timer) => {
+        const releaseDateStr = timer.dataset.releaseDate;
+        if (!releaseDateStr) return;
+        const releaseDate = new Date(releaseDateStr);
+        if (isNaN(releaseDate.getTime())) return;
 
-      const updateCountdown = () => {
         const diff = releaseDate - new Date();
         if (diff <= 0) {
           timer.textContent = "MEGJELENT!";
           timer.classList.add("released");
-          const intervalId = parseInt(timer.dataset.intervalId);
-          if (intervalId) {
-            clearInterval(intervalId);
-            const index = countdownIntervals.indexOf(intervalId);
-            if (index > -1) countdownIntervals.splice(index, 1);
-          }
           return;
         }
+        anyActive = true;
         const days = Math.floor(diff / (1000 * 60 * 60 * 24));
         const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
         const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
         const seconds = Math.floor((diff % (1000 * 60)) / 1000);
         timer.textContent = `${days} nap ${hours}ó ${minutes}p ${seconds}s`;
-      };
+      });
+      if (!anyActive && countdownIntervalId) {
+        clearInterval(countdownIntervalId);
+        countdownIntervalId = null;
+      }
+    };
 
-      updateCountdown();
-      const intervalId = setInterval(updateCountdown, 1000);
-      timer.dataset.intervalId = intervalId;
-      countdownIntervals.push(intervalId);
-    });
+    update();
+    countdownIntervalId = setInterval(update, 1000);
   }
 
-  // ─── ACTION BUTTONS  ─────────────────────
-
-  function createActionButtons(game) {
-    const playstationUrl = game.playstationStoreId
-      ? game.playstationStoreType === "product"
-        ? `https://store.playstation.com/en-us/product/${game.playstationStoreId}`
-        : `https://store.playstation.com/en-us/concept/${game.playstationStoreId}`
-      : game.stores && game.stores.playstation && game.stores.playstation.id
-        ? game.stores.playstation.type === "product"
-          ? `https://store.playstation.com/en-us/product/${game.stores.playstation.id}`
-          : `https://store.playstation.com/en-us/concept/${game.stores.playstation.id}`
-        : null;
-
-    const steamId = game.steamId || (game.stores && game.stores.steam);
-    const xboxId = game.xboxStoreId || (game.stores && game.stores.xbox);
-    const googleId = game.googlePlayStoreId || (game.stores && game.stores.googlePlay);
-    const epicId = game.epicGamesId || (game.stores && game.stores.epicGames);
-    const gogId = game.gogId || (game.stores && game.stores.gog);
-    const nintendoId = game.nintendoStoreId || (game.stores && game.stores.nintendo);
-
-    return `
-      ${steamId ? `<button class="action-btn steam-btn" onclick="window.open('https://store.steampowered.com/app/${steamId}', '_blank')" title="Steam"><i class="fab fa-steam"></i></button>` : ""}
-      ${playstationUrl ? `<button class="action-btn ps-btn" onclick="window.open('${playstationUrl}', '_blank')" title="PlayStation Store"><i class="fab fa-playstation"></i></button>` : ""}
-      ${xboxId ? `<button class="action-btn xbox-btn" onclick="window.open('https://www.xbox.com/en-us/games/store/${xboxId}', '_blank')" title="Xbox Store"><i class="fab fa-xbox"></i></button>` : ""}
-      ${googleId ? `<button class="action-btn google-btn" onclick="window.open('https://play.google.com/store/apps/details?id=${googleId}', '_blank')" title="Google PlayStore"><i class="fab fa-google-play"></i></button>` : ""}
-      ${epicId ? `<button class="action-btn epic-btn" onclick="window.open('https://store.epicgames.com/en-US/p/${epicId}', '_blank')" title="Epic Games">${getEpicSvg()}</button>` : ""}
-      ${gogId ? `<button class="action-btn gog-btn" onclick="window.open('https://www.gog.com/game/${gogId}', '_blank')" title="GOG.com"><i class="fas fa-shopping-basket"></i></button>` : ""}
-      ${nintendoId ? `<button class="action-btn nintendo-btn" onclick="window.open('https://www.nintendo.com/games/detail/${nintendoId}', '_blank')" title="Nintendo Store"><i class="fas fa-gamepad"></i></button>` : ""}
-      ${game.videoId ? `<button class="action-btn youtube-btn" onclick="window.showTrailer('${game.videoId}', '${getCoverUrl(game)}')" title="Előzetes megtekintése"><i class="fab fa-youtube"></i></button>` : ""}
-    `;
-  }
-
-  // ─── EPIC SVG  ─────────────────────────────────────
-
-  function getEpicSvg() {
-    return `<svg width="18" height="18" viewBox="-2 0 28 32" fill="currentColor" style="vertical-align:middle; display:inline-block; margin-right:5px;"><path d="M4.719 0c-1.833 0-2.505 0.677-2.505 2.505v22.083c0 0.209 0.011 0.401 0.027 0.579 0.047 0.401 0.047 0.792 0.421 1.229 0.036 0.052 0.412 0.328 0.412 0.328 0.203 0.099 0.343 0.172 0.572 0.265l11.115 4.656c0.573 0.261 0.819 0.371 1.235 0.355h0.005c0.421 0.016 0.667-0.093 1.24-0.355l11.109-4.656c0.235-0.093 0.369-0.167 0.577-0.265 0 0 0.376-0.287 0.412-0.328 0.375-0.437 0.375-0.828 0.421-1.229 0.016-0.177 0.027-0.369 0.027-0.573v-22.088c0-1.828-0.677-2.505-2.505-2.505zM22.527 4.145h0.905c1.511 0 2.251 0.735 2.251 2.267v2.505h-1.833v-2.407c0-0.489-0.224-0.713-0.699-0.713h-0.312c-0.489 0-0.713 0.224-0.713 0.713v7.749c0 0.489 0.224 0.713 0.713 0.713h0.349c0.468 0 0.692-0.224 0.692-0.713v-2.771h1.833v2.86c0 1.525-0.749 2.276-2.265 2.276h-0.921c-1.521 0-2.267-0.756-2.267-2.276v-7.923c0-1.525 0.745-2.281 2.267-2.281zM6.276 4.251h4.151v1.703h-2.287v3.468h2.204v1.699h-2.204v3.697h2.319v1.704h-4.183zM11.364 4.251h2.928c1.515 0 2.265 0.755 2.265 2.28v3.261c0 1.525-0.751 2.276-2.265 2.276h-1.057v4.453h-1.871zM17.401 4.251h1.864v12.271h-1.864zM13.229 5.901v4.52h0.771c0.469 0 0.693-0.228 0.693-0.719v-3.083c0-0.489-0.224-0.719-0.693-0.719zM8.088 19.437h0.276l0.063 0.011h0.1l0.052 0.016h0.052l0.047 0.015 0.052 0.011 0.041 0.011 0.093 0.021 0.053 0.015 0.036 0.011 0.041 0.016 0.052 0.016 0.036 0.015 0.053 0.021 0.047 0.021 0.041 0.025 0.047 0.021 0.036 0.025 0.053 0.027 0.041 0.025 0.041 0.021 0.041 0.031 0.043 0.027 0.036 0.031 0.125 0.095-0.032 0.041-0.036 0.036-0.032 0.037-0.036 0.041-0.025 0.036-0.032 0.037-0.036 0.036-0.032 0.041-0.025 0.036-0.037 0.043-0.031 0.036-0.036 0.041-0.032 0.037-0.025 0.041-0.037 0.036-0.031 0.043-0.036 0.036-0.032 0.036-0.036-0.025-0.041-0.037-0.043-0.025-0.077-0.052-0.047-0.027-0.043-0.025-0.047-0.027-0.036-0.021-0.041-0.020-0.084-0.032-0.052-0.009-0.041-0.011-0.047-0.011-0.053-0.011-0.052-0.005h-0.052l-0.061-0.011h-0.1l-0.052 0.005h-0.052l-0.052 0.016-0.041 0.011-0.047 0.016-0.047 0.009-0.043 0.021-0.052 0.021-0.072 0.052-0.043 0.025-0.036 0.032-0.036 0.025-0.037 0.032-0.025 0.036-0.043 0.036-0.052 0.073-0.025 0.041-0.021 0.047-0.025 0.037-0.027 0.047-0.016 0.047-0.020 0.041-0.016 0.052-0.005 0.052-0.015 0.048-0.011 0.052v0.052l-0.005 0.052v0.12l0.005 0.052v0.041l0.005 0.052 0.009 0.047 0.016 0.041 0.005 0.053 0.016 0.041 0.015 0.036 0.021 0.052 0.027 0.052 0.020 0.037 0.052 0.083 0.032 0.041 0.025 0.037 0.043 0.031 0.025 0.036 0.036 0.032 0.084 0.063 0.036 0.020 0.041 0.027 0.048 0.021 0.052 0.020 0.036 0.021 0.104 0.031 0.047 0.005 0.052 0.016 0.052 0.005h0.224l0.063-0.005h0.047l0.053-0.021 0.052-0.005 0.052-0.015 0.041-0.011 0.047-0.021 0.041-0.020 0.047-0.021 0.032-0.021 0.041-0.025v-0.464h-0.735v-0.744h1.661v1.667l-0.036 0.025-0.036 0.031-0.037 0.027-0.041 0.031-0.041 0.021-0.036 0.032-0.084 0.052-0.052 0.025-0.083 0.052-0.053 0.021-0.041 0.020-0.047 0.021-0.104 0.041-0.041 0.021-0.095 0.031-0.047 0.011-0.047 0.016-0.052 0.016-0.041 0.009-0.156 0.032-0.048 0.005-0.104 0.011-0.057 0.005-0.052 0.004-0.057 0.005h-0.26l-0.052-0.009h-0.052l-0.052-0.011h-0.047l-0.052-0.016-0.152-0.031-0.041-0.016-0.047-0.005-0.052-0.021-0.095-0.031-0.093-0.041-0.052-0.021-0.036-0.021-0.052-0.020-0.037-0.032-0.052-0.020-0.031-0.027-0.041-0.025-0.084-0.063-0.041-0.027-0.032-0.031-0.041-0.032-0.068-0.067-0.036-0.032-0.031-0.036-0.037-0.037-0.025-0.041-0.032-0.031-0.025-0.043-0.032-0.041-0.025-0.036-0.027-0.041-0.025-0.048-0.021-0.041-0.021-0.047-0.020-0.041-0.041-0.095-0.016-0.036-0.021-0.047-0.011-0.047-0.009-0.041-0.011-0.052-0.016-0.048-0.011-0.052-0.005-0.041-0.009-0.052-0.011-0.093-0.011-0.104v-0.276l0.011-0.053v-0.052l0.016-0.052v-0.052l0.015-0.047 0.016-0.052 0.021-0.093 0.015-0.052 0.016-0.047 0.063-0.141 0.020-0.041 0.021-0.047 0.027-0.048 0.020-0.041 0.027-0.036 0.052-0.084 0.031-0.041 0.032-0.036 0.025-0.041 0.068-0.068 0.031-0.037 0.037-0.036 0.031-0.036 0.043-0.032 0.072-0.063 0.041-0.031 0.043-0.027 0.036-0.031 0.041-0.027 0.043-0.020 0.047-0.027 0.052-0.025 0.036-0.027 0.052-0.020 0.047-0.021 0.047-0.025 0.043-0.011 0.052-0.016 0.041-0.021 0.047-0.009 0.047-0.016 0.052-0.011 0.043-0.016 0.052-0.011h0.052l0.047-0.015h0.052l0.052-0.011h0.047zM24.073 19.448h0.276l0.063 0.011h0.099l0.052 0.015h0.057l0.052 0.016 0.093 0.021 0.052 0.011 0.047 0.009 0.053 0.016 0.047 0.016 0.041 0.011 0.047 0.015 0.052 0.016 0.041 0.021 0.052 0.020 0.048 0.021 0.047 0.027 0.036 0.020 0.047 0.027 0.047 0.020 0.043 0.027 0.047 0.031 0.036 0.027 0.084 0.063 0.041 0.025-0.032 0.041-0.025 0.043-0.031 0.036-0.032 0.041-0.025 0.047-0.027 0.043-0.031 0.036-0.032 0.041-0.025 0.043-0.032 0.041-0.025 0.036-0.032 0.041-0.025 0.048-0.032 0.041-0.031 0.036-0.032 0.041-0.025 0.043-0.041-0.032-0.048-0.025-0.036-0.027-0.041-0.025-0.047-0.021-0.043-0.027-0.047-0.020-0.036-0.021-0.052-0.020-0.037-0.021-0.041-0.016-0.093-0.031-0.104-0.032-0.156-0.031-0.052-0.005-0.095-0.011h-0.109l-0.057 0.011-0.052 0.011-0.047 0.011-0.041 0.020-0.037 0.021-0.041 0.036-0.031 0.047-0.021 0.048v0.124l0.027 0.057 0.020 0.032 0.032 0.031 0.052 0.027 0.041 0.025 0.047 0.021 0.052 0.020 0.068 0.016 0.036 0.016 0.043 0.011 0.052 0.011 0.041 0.015 0.047 0.011 0.057 0.016 0.052 0.016 0.057 0.015 0.057 0.011 0.047 0.016 0.057 0.015 0.052 0.011 0.047 0.011 0.157 0.047 0.041 0.016 0.052 0.016 0.047 0.020 0.052 0.027 0.104 0.041 0.047 0.027 0.084 0.052 0.077 0.057 0.048 0.031 0.036 0.036 0.036 0.043 0.037 0.036 0.025 0.036 0.037 0.052 0.025 0.037 0.021 0.052 0.020 0.031 0.016 0.052 0.016 0.043 0.011 0.047 0.020 0.104 0.005 0.052 0.005 0.047v0.125l-0.005 0.057-0.011 0.104-0.011 0.052-0.015 0.047-0.011 0.052-0.016 0.052-0.015 0.047-0.021 0.037-0.021 0.047-0.025 0.041-0.032 0.037-0.052 0.083-0.063 0.073-0.036 0.025-0.041 0.037-0.032 0.031-0.041 0.031-0.041 0.021-0.041 0.032-0.048 0.025-0.093 0.047-0.052 0.021-0.047 0.020-0.052 0.016-0.047 0.016-0.043 0.011-0.104 0.020-0.036 0.011-0.052 0.011h-0.052l-0.047 0.011h-0.052l-0.052 0.011h-0.371l-0.156-0.016-0.052-0.011-0.047-0.005-0.104-0.020-0.057-0.011-0.047-0.011-0.052-0.016-0.053-0.011-0.047-0.015-0.052-0.016-0.052-0.021-0.041-0.015-0.052-0.016-0.052-0.021-0.037-0.020-0.052-0.016-0.041-0.027-0.052-0.020-0.041-0.027-0.037-0.025-0.052-0.027-0.036-0.020-0.041-0.032-0.041-0.025-0.043-0.032-0.036-0.031-0.041-0.032-0.037-0.025-0.041-0.037 0.032-0.041 0.036-0.036 0.031-0.037 0.037-0.041 0.025-0.036 0.032-0.041 0.036-0.037 0.031-0.036 0.037-0.041 0.025-0.037 0.037-0.036 0.031-0.041 0.032-0.037 0.036-0.041 0.025-0.036 0.037-0.037 0.036-0.041 0.036 0.032 0.048 0.031 0.036 0.031 0.052 0.027 0.036 0.027 0.047 0.031 0.043 0.027 0.047 0.020 0.036 0.027 0.047 0.015 0.052 0.021 0.043 0.021 0.047 0.015 0.041 0.021 0.052 0.016 0.047 0.015 0.052 0.016 0.052 0.005 0.048 0.016 0.052 0.005h0.057l0.047 0.015h0.281l0.047-0.009 0.052-0.011 0.036-0.005 0.043-0.016 0.036-0.020 0.047-0.032 0.027-0.036 0.020-0.041 0.016-0.048v-0.12l-0.021-0.047-0.025-0.041-0.032-0.031-0.047-0.032-0.036-0.015-0.047-0.021-0.052-0.021-0.057-0.025-0.037-0.011-0.041-0.011-0.052-0.016-0.036-0.009-0.052-0.016-0.052-0.005-0.053-0.021-0.052-0.005-0.057-0.015-0.047-0.011-0.052-0.016-0.052-0.011-0.052-0.015-0.047-0.016-0.052-0.011-0.041-0.016-0.095-0.031-0.052-0.021-0.052-0.015-0.104-0.043-0.047-0.025-0.052-0.027-0.036-0.025-0.048-0.027-0.036-0.025-0.047-0.027-0.068-0.068-0.036-0.031-0.063-0.073-0.027-0.036-0.020-0.036-0.032-0.048-0.015-0.036-0.048-0.125-0.009-0.052-0.011-0.047v-0.047l-0.011-0.052v-0.213l0.011-0.104 0.011-0.043 0.009-0.047 0.016-0.041 0.011-0.052 0.021-0.036 0.020-0.053 0.021-0.041 0.020-0.052 0.027-0.036 0.036-0.041 0.027-0.043 0.041-0.036 0.031-0.036 0.032-0.043 0.047-0.036 0.032-0.027 0.041-0.031 0.083-0.052 0.047-0.027 0.095-0.047 0.041-0.015 0.047-0.016 0.052-0.021 0.052-0.015 0.037-0.011 0.047-0.011 0.041-0.011 0.047-0.011 0.052-0.011 0.104-0.009 0.048-0.005zM11.755 19.484h0.943l0.043 0.095 0.020 0.041 0.016 0.052 0.021 0.047 0.015 0.041 0.027 0.047 0.031 0.095 0.027 0.047 0.041 0.093 0.011 0.041 0.083 0.188 0.016 0.047 0.021 0.043 0.025 0.047 0.011 0.047 0.027 0.052 0.009 0.047 0.048 0.093 0.020 0.037 0.021 0.052 0.016 0.052 0.015 0.036 0.027 0.052 0.016 0.043 0.020 0.052 0.016 0.036 0.021 0.052 0.047 0.093 0.015 0.047 0.011 0.048 0.021 0.047 0.025 0.041 0.021 0.052 0.021 0.047 0.015 0.041 0.043 0.095 0.015 0.047 0.021 0.047 0.016 0.047 0.020 0.041 0.027 0.048 0.020 0.047 0.021 0.041 0.011 0.052 0.041 0.093 0.021 0.043 0.015 0.047 0.043 0.093 0.025 0.052 0.011 0.041 0.027 0.053 0.009 0.036 0.021 0.052 0.027 0.052 0.020 0.036 0.016 0.052 0.021 0.043 0.015 0.052 0.027 0.036 0.031 0.104 0.021 0.037 0.020 0.052 0.027 0.041 0.021 0.052 0.009 0.047 0.016 0.041 0.021 0.047 0.025 0.043h-1.041l-0.025-0.043-0.016-0.047-0.021-0.047-0.020-0.052-0.011-0.041-0.043-0.093-0.015-0.043-0.041-0.093-0.016-0.041-0.021-0.052-0.031-0.095-0.021-0.041h-1.448l-0.020 0.047-0.016 0.043-0.021 0.052-0.020 0.047-0.011 0.041-0.021 0.052-0.020 0.041-0.016 0.047-0.021 0.043-0.020 0.052-0.016 0.036-0.021 0.052-0.015 0.052-0.021 0.037-0.016 0.052h-1.031l0.015-0.048 0.043-0.093 0.015-0.052 0.016-0.041 0.027-0.047 0.020-0.047 0.021-0.043 0.011-0.047 0.020-0.052 0.027-0.041 0.020-0.047 0.032-0.095 0.047-0.093 0.016-0.047 0.020-0.041 0.016-0.048 0.063-0.14 0.021-0.052 0.015-0.041 0.016-0.047 0.027-0.043 0.020-0.052 0.016-0.047 0.016-0.041 0.020-0.052 0.027-0.037 0.016-0.052 0.020-0.041 0.016-0.047 0.021-0.052 0.025-0.041 0.016-0.052 0.020-0.037 0.016-0.052 0.021-0.052 0.020-0.036 0.021-0.052 0.016-0.043 0.020-0.052 0.016-0.036 0.027-0.052 0.020-0.052 0.021-0.041 0.011-0.047 0.020-0.048 0.027-0.047 0.020-0.041 0.011-0.052 0.021-0.047 0.021-0.043 0.041-0.093 0.015-0.041 0.043-0.104 0.020-0.037 0.021-0.052 0.016-0.041 0.015-0.052 0.021-0.047 0.027-0.041 0.020-0.052 0.016-0.037 0.016-0.052 0.020-0.041 0.027-0.047 0.016-0.052 0.015-0.043 0.021-0.052 0.020-0.036 0.027-0.052 0.016-0.052 0.015-0.036 0.021-0.052zM14.683 19.511h1.031l0.032 0.041 0.052 0.084 0.025 0.047 0.027 0.036 0.025 0.047 0.027 0.041 0.025 0.048 0.027 0.041 0.025 0.036 0.027 0.047 0.025 0.043 0.037 0.041 0.015 0.041 0.032 0.047 0.025 0.043 0.032 0.036 0.021 0.047 0.025 0.041 0.032 0.043 0.015 0.041 0.037 0.047 0.077 0.125 0.021 0.041 0.031 0.041 0.027 0.041 0.025 0.048 0.079 0.124 0.025 0.048 0.027 0.041 0.031-0.041 0.021-0.053 0.031-0.036 0.027-0.047 0.025-0.036 0.021-0.052 0.036-0.037 0.027-0.047 0.021-0.036 0.025-0.043 0.032-0.047 0.025-0.036 0.027-0.052 0.025-0.036 0.032-0.048 0.020-0.036 0.027-0.052 0.025-0.031 0.027-0.043 0.031-0.052 0.027-0.036 0.020-0.047 0.032-0.037 0.025-0.052 0.027-0.031 0.031-0.041 0.027-0.052 0.025-0.037 0.027-0.047 0.025-0.036 0.027-0.052 0.031-0.037 0.021-0.047 0.027-0.036h1.047v3.719h-0.98v-2.188l-0.025 0.037-0.032 0.052-0.025 0.031-0.032 0.041-0.020 0.052-0.032 0.037-0.025 0.036-0.032 0.052-0.052 0.073-0.031 0.041-0.027 0.052-0.031 0.037-0.027 0.036-0.020 0.052-0.032 0.036-0.025 0.037-0.032 0.052-0.025 0.036-0.032 0.041-0.025 0.047-0.021 0.037-0.031 0.041-0.027 0.047-0.031 0.036-0.032 0.043-0.020 0.041-0.027 0.047-0.031 0.037-0.032 0.041-0.020 0.052-0.037 0.031-0.020 0.041-0.032 0.053-0.025 0.036h-0.021l-0.031-0.047-0.027-0.043-0.025-0.047-0.027-0.036-0.031-0.047-0.027-0.041-0.031-0.043-0.027-0.041-0.025-0.047-0.027-0.036-0.036-0.048-0.021-0.041-0.031-0.047-0.027-0.036-0.025-0.047-0.032-0.043-0.025-0.052-0.032-0.036-0.025-0.047-0.027-0.043-0.025-0.047-0.032-0.036-0.025-0.047-0.032-0.041-0.020-0.043-0.032-0.041-0.025-0.047-0.032-0.036-0.025-0.048-0.032-0.041-0.020-0.047-0.037-0.036-0.020-0.048-0.032-0.041v2.193h-0.963v-3.683zM19.307 19.511h2.933v0.839h-1.959v0.599h1.76v0.792h-1.76v0.635h1.984v0.844h-2.953v-3.677zM12.213 20.651l-0.016 0.047-0.015 0.043-0.021 0.052-0.021 0.047-0.015 0.047-0.043 0.093-0.020 0.052-0.016 0.043-0.016 0.052-0.020 0.036-0.016 0.052-0.021 0.052-0.020 0.037-0.016 0.052-0.020 0.041-0.016 0.052-0.027 0.047-0.011 0.041-0.020 0.052-0.021 0.048-0.016 0.041-0.020 0.052h0.859l-0.020-0.052-0.016-0.047-0.041-0.095-0.016-0.047-0.021-0.041-0.015-0.052-0.021-0.047-0.016-0.047-0.020-0.043-0.016-0.047-0.021-0.052-0.015-0.041-0.043-0.093-0.009-0.048-0.021-0.047-0.021-0.052-0.015-0.036-0.043-0.104-0.015-0.047zM10.683 27.615h10.681l-5.452 1.797z"/></svg>`;
-  }
-
-
-  window.showTrailer = function(videoId, coverUrl) {
-    let coverBackground = trailerModal.querySelector(".modal-cover-background") || document.createElement("div");
-    if (!coverBackground.parentElement) {
+  // ───────────────────────── MODAL & ESEMÉNYEK ────────────────────────────
+  window.showTrailer = function (videoId, coverUrl, title) {
+    let coverBackground = trailerModal.querySelector(".modal-cover-background");
+    if (!coverBackground) {
+      coverBackground = document.createElement("div");
       coverBackground.className = "modal-cover-background";
       trailerModal.insertBefore(coverBackground, trailerModal.firstChild);
     }
-    coverBackground.style.backgroundImage = `url(${coverUrl || CONFIG.fallbackImage})`;
-    trailerModal.classList.add("with-cover");
-    trailerFrame.src = `${CONFIG.youtubeEmbedUrl}${videoId}?autoplay=1&enablejsapi=1`;
+    coverBackground.style.backgroundImage = coverUrl ? `url(${coverUrl})` : "none";
+    if (modalTitle) modalTitle.textContent = title ? `${title} — Előzetes` : "Előzetes";
+    if (youtubeExternalLink) {
+      youtubeExternalLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    }
+    trailerFrame.referrerPolicy = "strict-origin-when-cross-origin";
+    trailerFrame.src = `${CONFIG.youtubeEmbedUrl}${encodeURIComponent(videoId)}?autoplay=1&rel=0`;
     trailerModal.style.display = "block";
+    trailerModal.setAttribute("aria-hidden", "false");
     document.body.style.overflow = "hidden";
     if (modalClose) modalClose.focus();
   };
@@ -672,33 +1599,99 @@ function init() {
   function closeModal() {
     trailerFrame.src = "";
     trailerModal.style.display = "none";
+    trailerModal.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
-    trailerModal.classList.remove("with-cover");
   }
 
   if (modalClose) modalClose.addEventListener("click", closeModal);
-  window.addEventListener("click", (e) => { if (e.target === trailerModal) closeModal(); });
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+  window.addEventListener("click", (e) => {
+    if (e.target === trailerModal) closeModal();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (trailerModal.style.display === "block") {
+        closeModal();
+        return;
+      }
+      closeAllCustomSelects();
+      return;
+    }
+    if (
+      e.key === "/" &&
+      document.activeElement !== searchInput &&
+      !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
+    ) {
+      e.preventDefault();
+      searchInput.focus();
+    }
+  });
 
-  searchInput.addEventListener("input", updateFilters);
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimeout);
+    searchTimeout = setTimeout(updateFilters, 140);
+  });
+
+  clearSearchBtn.addEventListener("click", () => {
+    searchInput.value = "";
+    searchInput.focus();
+    updateFilters();
+  });
+
+  statPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      selectedStatus = pill.dataset.filterStatus || "all";
+      updateFilters();
+      if (window.scrollY > 220) {
+        gamesContainer.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+
+  if (platformPillsContainer) {
+    platformPillsContainer.addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip-pill");
+      if (!btn) return;
+      selectedPlatform = btn.dataset.platform || "all";
+      updateFilters();
+    });
+  }
+
+  if (steam100Toggle) {
+    steam100Toggle.addEventListener("click", () => {
+      onlySteam100 = !onlySteam100;
+      updateFilters();
+    });
+  }
+
+  resetFiltersBtn.addEventListener("click", resetAllFilters);
+
   categorySelect.addEventListener("change", updateFilters);
   developerSelect.addEventListener("change", updateFilters);
-  statusSelect.addEventListener("change", updateFilters);
+  sortSelect.addEventListener("change", updateFilters);
 
   loadGames();
 }
 
-// ─── GLOBÁLIS FOOTER ÉS BACK-TO-TOP ──────────────────────────────────
-
+// ───────────────────────── FOOTER & BACK-TO-TOP ───────────────────────────
 document.addEventListener("DOMContentLoaded", () => {
   const yearSpan = document.getElementById("currentYear");
   if (yearSpan) yearSpan.textContent = new Date().getFullYear();
 
-  const backToTop = document.querySelector("button#backToTop, button.back-to-top");
+  const backToTop = document.getElementById("backToTop");
   if (!backToTop) return;
 
-  window.addEventListener("scroll", () => {
-    backToTop.classList.toggle("visible", window.scrollY > 500);
-  });
+  let scrollRaf = null;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = null;
+        backToTop.classList.toggle("visible", window.scrollY > 300);
+      });
+    },
+    { passive: true }
+  );
+
   backToTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 });
