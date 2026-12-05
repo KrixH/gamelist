@@ -85,7 +85,6 @@ function init() {
       try {
         localStorage.setItem(CONFIG.viewStorageKey, viewMode);
       } catch {
-        // Privát böngészés esetén figyelmen kívül hagyjuk
       }
     }
   }
@@ -646,7 +645,7 @@ function init() {
     cardElements.clear();
 
     try {
-      const response = await fetch("games.json");
+      const response = await fetch("data/games.json");
       if (!response.ok) throw new Error(`Szerver hiba: ${response.status}`);
 
       const text = await response.text();
